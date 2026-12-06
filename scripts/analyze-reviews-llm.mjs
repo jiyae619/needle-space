@@ -82,6 +82,12 @@
  *   node scripts/analyze-reviews-llm.mjs --limit 5                      ← live, 5 cafes
  *   node scripts/analyze-reviews-llm.mjs                                ← live, untagged + stale
  *   node scripts/analyze-reviews-llm.mjs --recheck-quotes --dry-run     ← apply the evidence rules to stored tags (no Gemini)
+ *   node scripts/analyze-reviews-llm.mjs --restore-from-last-pass       ← one-off repair: re-tag cafes whose quoted tags at the
+ *                                                                         last passing gate are unknown now; a tag comes back
+ *                                                                         only with a quote found in the cafe's sources
+ *
+ * A re-tag never erases a tag its sources still back (keepBackedTag in
+ * _shared.mjs): a new answer replaces it only with a quote of its own.
  *
  * Optional flags:
  *   --mock               ← skip Gemini calls, use Day-2 hardcoded JSON
@@ -101,7 +107,7 @@ import { StateGraph, Annotation, START, END } from "@langchain/langgraph";
 import { z } from "zod";
 import { GoogleGenAI, FunctionCallingConfigMode } from "@google/genai";
 import { env } from "./_env.mjs";
-import { groundQuotes, createRunTrace, taggingReason, reviewSummaryBlock, resultsAboutCafe, chainBrands, explicitQuotes, attributedQuotes, brandPhrase } from "./_shared.mjs";
+import { groundQuotes, createRunTrace, taggingReason, reviewSummaryBlock, resultsAboutCafe, chainBrands, explicitQuotes, attributedQuotes, brandPhrase, keepBackedTag, withLostTags } from "./_shared.mjs";
 import { mkdirSync, writeFileSync } from "fs";
 import { resolve } from "path";
 
@@ -141,6 +147,9 @@ const MAX_RETRIES      = 2;
 const MAX_CAFES_PER_RUN = typeof flag("--max-cafes") === "string" ? parseInt(flag("--max-cafes"), 10) : 100;
 const TRACE_TO_FILE    = !flag("--no-trace");
 const RECHECK_QUOTES   = !!flag("--recheck-quotes");
+// One-off repair: re-tag the cafes whose quoted tags at the last passing gate
+// are "unknown" now, putting the old values back only where a quote is found.
+const RESTORE_LOST     = !!flag("--restore-from-last-pass");
 // Backoff before retrying after an API failure (429 / 5xx / network). Retrying
 // a rate limit immediately just spends the retry budget on a second 429.
 const API_RETRY_BASE_MS = 15000;
@@ -259,6 +268,8 @@ const State = Annotation.Root({
   reviews:          Annotation(),         // string[]  (review texts + summaries)
   rawAttributes:    Annotation(),         // unvalidated LLM JSON
   evidenceQuotes:   Annotation(),         // { [attr]: string[] }
+  carried:          Annotation(),         // { [attr]: prior value } the new answer dropped; evidenceQuotes[attr] are for it
+  priorGrounded:    Annotation(),         // { [attr]: string[] } stored quotes that still check out
   validatedTags:    Annotation(),         // Zod-parsed object (after validate)
   validationError:  Annotation({ default: () => null }),
   apiError:         Annotation({ default: () => null }),  // last LLM call failed (not a schema problem)
@@ -447,6 +458,12 @@ async function extractAttributes(state) {
 
 const ATTR_KEYS = ["wifi_quality", "outlet_availability", "noise_level", "laptop_policy", "seating_availability"];
 
+// The stored value of a text tag (not vision, not Yelp), or null.
+const priorTextValue = (cafe, attr) => {
+  const v = cafe[`${attr}_llm`];
+  return v && v !== "unknown" && cafe.tagging_confidence?.[attr]?.source === "text" ? v : null;
+};
+
 async function extractEvidenceQuotes(state) {
   const { cafe, reviews, validatedTags } = state;
 
@@ -461,15 +478,24 @@ async function extractEvidenceQuotes(state) {
     [a, prior[a]?.source === "text" ? (prior[a].evidence ?? []) : []])), sources).kept);
   const kept = {};
   const wanted = [];
+  // A prior text tag the new answer dropped, with no stored quote that still
+  // checks out (one put back by --restore-from-last-pass): ask for a quote for
+  // the prior value. writeToSupabase keeps it only if one is found.
+  const carried = {};
   for (const attr of ATTR_KEYS) {
     const value = validatedTags?.[attr]?.value;
     const oldQuotes = oldGrounded[attr] ?? [];
-    if (!value || value === "unknown") kept[attr] = [];
+    const prev = priorTextValue(cafe, attr);
+    if (!value || value === "unknown") {
+      kept[attr] = [];
+      if (validatedTags && prev && !oldQuotes.length) { carried[attr] = prev; wanted.push(attr); }
+    }
     else if (value === cafe[`${attr}_llm`] && oldQuotes.length) kept[attr] = oldQuotes;
     else wanted.push(attr);
   }
+  const extra = { carried, priorGrounded: oldGrounded };
   if (!MOCK && validatedTags && wanted.length === 0) {
-    return { evidenceQuotes: kept, quotesSkipped: true };
+    return { evidenceQuotes: kept, quotesSkipped: true, ...extra };
   }
 
   if (MOCK || !validatedTags) {
@@ -482,11 +508,14 @@ async function extractEvidenceQuotes(state) {
         laptop_policy:        sample.length ? [sample[0]] : [],
         seating_availability: sample.length ? [sample[0]] : [],
       },
+      ...extra,
     };
   }
 
   const tagsSummary = wanted
-    .map(k => `- ${k}: ${validatedTags[k]?.value} (confidence ${validatedTags[k]?.confidence})`).join("\n");
+    .map(k => carried[k]
+      ? `- ${k}: ${carried[k]} (confidence ${cafe.tagging_confidence?.[k]?.confidence ?? "n/a"})`
+      : `- ${k}: ${validatedTags[k]?.value} (confidence ${validatedTags[k]?.confidence})`).join("\n");
   const redditProse = buildRedditProseBlock(cafe);
   const site = websiteOf(cafe);
   const userText = [
@@ -514,7 +543,7 @@ async function extractEvidenceQuotes(state) {
     const vague = ATTR_KEYS.flatMap(a => (grounded[a] ?? []).filter(q => !explicit[a].includes(q)).map(q => `${a}: "${String(q).slice(0, 60)}"`));
     if (vague.length) console.log(`     ✂️  dropped ${vague.length} quote(s) that don't name their category: ${vague.join("; ")}`);
     for (const attr of wanted) kept[attr] = explicit[attr] ?? [];
-    return { evidenceQuotes: kept, quotesDropped: dropped.length + vague.length };
+    return { evidenceQuotes: kept, quotesDropped: dropped.length + vague.length, ...extra };
   } catch (e) {
     // Every text tag now needs a quote, so writing without quotes would wipe
     // the cafe's tags. Leave it as it is; it stays due and the next run retries.
@@ -608,14 +637,27 @@ async function writeToSupabase(state) {
   const values = {};
   const tagging_confidence = {};
   const unbacked = [];
+  const keptPrior = [];
   for (const [attr, tagged] of Object.entries(validatedTags)) {
-    // No explicit quote → the tag isn't backed by anything about this cafe.
-    // Wi-Fi alone may rest on Yelp's free-WiFi category, which says WiFi exists
-    // but not how good it is.
-    const quotes = evidenceQuotes[attr] ?? [];
-    let payload = tagged;
+    // A new answer needs an explicit quote. Without one, the prior text tag
+    // stays if its quote is still in the sources (keepBackedTag). Failing
+    // both, Wi-Fi alone may rest on Yelp's free-WiFi category, which says
+    // WiFi exists but not how good it is.
+    const carried = state.carried?.[attr];
+    const found = evidenceQuotes[attr] ?? [];
+    const kept = keepBackedTag({
+      value:       tagged.value,
+      quotes:      carried ? [] : found,
+      prior:       priorTextValue(cafe, attr),
+      priorQuotes: carried ? found : (state.priorGrounded?.[attr] ?? []),
+    });
+    const quotes = kept.quotes;
+    let payload = kept.keptPrior
+      ? { value: kept.value, confidence: tc[attr]?.confidence ?? tagged.confidence }
+      : { value: kept.value, confidence: tagged.confidence };
+    if (kept.keptPrior) keptPrior.push(`${attr}=${kept.value}`);
     let yelpOnly = false;
-    if (tagged.value !== "unknown" && quotes.length === 0) {
+    if (!kept.keptPrior && tagged.value !== "unknown" && quotes.length === 0) {
       if (attr === "wifi_quality" && cafe.yelp_free_wifi === true && tagged.value !== "none") {
         payload = { value: "moderate", confidence: Math.min(tagged.confidence, 0.55) };
         yelpOnly = true;
@@ -643,6 +685,7 @@ async function writeToSupabase(state) {
     }
   }
   if (unbacked.length) console.log(`     ⤵️  no explicit quote, stored as unknown: ${unbacked.join(", ")}`);
+  if (keptPrior.length) console.log(`     ↩️  new answer had no quote; kept the quoted prior tag: ${keptPrior.join(", ")}`);
 
   const update = {
     wifi_quality_llm:         values.wifi_quality,
@@ -800,6 +843,15 @@ async function main() {
     .sort((a, b) => (reasons.get(a.id) === "untagged" ? 0 : 1) - (reasons.get(b.id) === "untagged" ? 0 : 1));
 
   let cafes = (FORCE_RETAG || FILTER_CAFE) ? (rows ?? []) : due;
+  if (RESTORE_LOST) {
+    const { data: passes, error: passErr } = await supabase.from("pipeline_gate_runs")
+      .select("ran_at, detail").eq("outcome", "pass").order("ran_at", { ascending: false }).limit(1);
+    const snap = passes?.[0]?.detail?.snapshot;
+    if (passErr || !snap) { console.error(`❌ No passing gate with a snapshot to restore from${passErr ? ` (${passErr.message})` : ""}.`); process.exit(1); }
+    cafes = (rows ?? []).map(r => withLostTags(r, snap[r.id])).filter(x => x.restored.length)
+      .map(x => { console.log(`   ↩️  ${x.row.name}: looking for quotes for ${x.restored.map(a => `${a}=${x.row[`${a}_llm`]}`).join(", ")}`); return x.row; });
+    console.log(`   --restore-from-last-pass: ${cafes.length} cafe(s) with quoted tags at the ${passes[0].ran_at.slice(0, 16)} pass that are unknown now\n`);
+  }
   const skipped = (rows?.length ?? 0) - cafes.length;
   const cap = LIMIT ?? (FORCE_RETAG || FILTER_CAFE ? null : MAX_CAFES_PER_RUN);
   const deferred = cap && cafes.length > cap ? cafes.length - cap : 0;
