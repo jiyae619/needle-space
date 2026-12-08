@@ -82,7 +82,7 @@ Live at https://needle-space.netlify.app. About 470 cafes in the catalog.
 - Migrations live in `supabase/migrations/` and are applied by hand in the Supabase SQL editor, in filename order.
 - Make every migration idempotent (`if not exists`, `create or replace`) and end it with a check query that returns true/false per change.
 - Automatic Data API grants are off on this project. Every new table, sequence or function needs an explicit `grant ... to service_role`. Give `anon` nothing it doesn't need.
-- Run the migration before merging code that reads new columns, or the live site's queries fail.
+- Run the migration before merging code that reads new columns, or the live site's queries fail. The `migrations-applied` PR check (`scripts/check-migrations-applied.mjs`) fails a PR whose migration files add tables, columns or functions the live database lacks.
 
 ## Code Conventions
 - Keep it simple — this is an MVP, not an enterprise app
