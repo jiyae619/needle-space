@@ -50,3 +50,4 @@ select
   exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'cafes' and column_name = 'mood_tagged_at') as mood_tagged_at_ok,
   has_column_privilege('anon', 'public.cafes', 'mood', 'SELECT')                                                                          as anon_reads_mood,
   has_column_privilege('service_role', 'public.cafes', 'mood_tagged_at', 'UPDATE')                                                         as service_writes_mood;
+
