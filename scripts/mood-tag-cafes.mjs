@@ -135,10 +135,13 @@ const Label = z.object({
   photo:      z.number().int().nullable().optional(),
   reason:     z.string().optional(),
 });
+// The model sometimes sends null for a part it has no answer for (4 cafes on
+// 2026-12-06). That is "nothing seen", not a broken answer: no style words,
+// focus not visible (stored as "unknown").
 const MoodAnswer = z.object({
   photos: z.array(z.object({ index: z.number().int(), kind: z.string() })),
-  style:  z.array(Label),
-  focus:  Label,
+  style:  z.array(Label).nullable().transform(s => s ?? []),
+  focus:  Label.nullable().transform(f => f ?? { value: "not_visible", confidence: 0 }),
 });
 
 // ---------------------------------------------------------------------------

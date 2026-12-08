@@ -470,6 +470,49 @@ export function explicitQuotes(quotesByAttr) {
 }
 
 /**
+ * What one attribute stores after a re-tag. The model's call on a borderline
+ * line ("feels calm and cute") changes from run to run, so a fresh "unknown"
+ * or an unquoted answer is not evidence that a quoted tag was wrong. Without
+ * this, every re-tag could only lose tags: Dec 2026 re-tags erased 28 tags
+ * whose quotes were still in the cafes' own reviews.
+ *   - a new answer with a quote wins (the sources say something new);
+ *   - else the prior text tag stays if a quote for it is still found in this
+ *     cafe's sources (`priorQuotes`: its stored quote re-checked, or one found
+ *     for it this run);
+ *   - else "unknown".
+ * `prior` is the stored value of a text tag (null for none / vision / Yelp).
+ */
+export function keepBackedTag({ value, quotes, prior, priorQuotes }) {
+  if (value !== "unknown" && quotes.length) return { value, quotes, keptPrior: false };
+  if (prior && prior !== "unknown" && priorQuotes.length) return { value: prior, quotes: priorQuotes, keptPrior: true };
+  return { value: "unknown", quotes: [], keptPrior: false };
+}
+
+/**
+ * For the one-off repair (analyze-reviews-llm.mjs --restore-from-last-pass):
+ * the tags a cafe had, with a quote, at the last passing gate (`snap`, from
+ * tagSnapshot) that are "unknown" now. Returns a copy of the row with those
+ * values put back as quote-less text tags, so the tagger's normal rule
+ * (keepBackedTag) looks for a quote and keeps each one only if it finds one,
+ * plus the attributes it put back. Vision and Yelp tags are left alone.
+ */
+export function withLostTags(row, snap) {
+  const restored = [];
+  const tc = { ...(row.tagging_confidence ?? {}) };
+  const out = { ...row, tagging_confidence: tc };
+  for (const a of TAG_KEYS) {
+    const [value, confidence, evidence] = snap?.[a] ?? ["unknown", null, 0];
+    const now = row[`${a}_llm`] ?? "unknown";
+    const src = row.tagging_confidence?.[a]?.source;
+    if (value === "unknown" || !evidence || now !== "unknown" || src === "vision" || src === "yelp") continue;
+    out[`${a}_llm`] = value;
+    tc[a] = { confidence, evidence: [], source: "text" };
+    restored.push(a);
+  }
+  return { row: out, restored };
+}
+
+/**
  * The website sentences to store after trying to read a cafe's site:
  * `read` is { ok: true, sentences } or { ok: false }. A failed read keeps what
  * was stored; only a page that was actually read can replace (or empty) it.
