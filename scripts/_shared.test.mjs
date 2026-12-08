@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeMergedScore as scriptScore, mergeVal, embedText, mergedValues, groundQuotes, researchFingerprint, createRunTrace, GEMINI_PRICE_PER_M, embedTextV2, describeCafe, cityOf, scoreRanking, summarize, taggingReason, reviewSummaryBlock, summaryHasWorkSignal, unknownCount, tagQuality, qualityRegressions, tagAccuracy, accuracyRegressions, tagSnapshot, rowFromSnapshot, neighborhoodFor, isNotACafe, nameKey, brandPhrase, mentionsCafe, chainBrands, resultsAboutCafe, explicitQuotes, websiteSentences, attributedQuotes, websiteToStore, applyMood, moodWords, moodSentence, moodPhotoBudget, billingMonthStart, isCafeType, splitCircle, refreshTargets, REFRESH_PER_DAY } from "./_shared.mjs";
+import { computeMergedScore as scriptScore, mergeVal, embedText, mergedValues, groundQuotes, researchFingerprint, createRunTrace, GEMINI_PRICE_PER_M, embedTextV2, describeCafe, cityOf, scoreRanking, summarize, taggingReason, seenEvidence, touchedAttributes, reviewSummaryBlock, summaryHasWorkSignal, unknownCount, tagQuality, qualityRegressions, tagAccuracy, accuracyRegressions, tagSnapshot, rowFromSnapshot, neighborhoodFor, isNotACafe, nameKey, brandPhrase, mentionsCafe, chainBrands, resultsAboutCafe, explicitQuotes, websiteSentences, attributedQuotes, websiteToStore, applyMood, moodWords, moodSentence, moodPhotoBudget, billingMonthStart, isCafeType, splitCircle, refreshTargets, REFRESH_PER_DAY } from "./_shared.mjs";
 import { computeMergedScore as appScore } from "../src/lib/score";
 import { mergeTag } from "../src/lib/merge-tags";
 
@@ -202,6 +202,48 @@ describe("taggingReason (which cafes the tagger picks up)", () => {
     expect(taggingReason({ ...tagged, reviews_checked_at: later, google_review_summary: "" })).toBeNull();
     expect(taggingReason({ ...tagged, reviews_checked_at: later, google_review_summary: null })).toBeNull();
     expect(taggingReason({ ...tagged, reviews_checked_at: earlier, google_review_summary: "Calm." })).toBeNull();
+  });
+});
+
+describe("touchedAttributes (which attributes a re-tag asks the model about)", () => {
+  // Re-asking an attribute whose evidence didn't change only re-rolls the
+  // model's call on borderline lines; that erased tags and failed the quality
+  // gate roughly monthly (Sep 30, Nov 4, Dec 4 2026).
+  const ALL = ["wifi_quality", "outlet_availability", "noise_level", "laptop_policy", "seating_availability"];
+  const texts = [
+    "So quiet in the mornings, great for studying.",
+    "Plenty of tables and outlets along the wall.",
+    "Croissants are amazing.",
+  ];
+  const before = seenEvidence(texts, false);
+
+  it("a Yelp free-WiFi flag change re-asks Wi-Fi only, never noise or seating", () => {
+    const after = seenEvidence(texts, true);
+    expect(touchedAttributes(before, after)).toEqual(["wifi_quality"]);
+    expect(touchedAttributes(after, before)).toEqual(["wifi_quality"]);
+  });
+
+  it("new text re-asks only the attributes it names", () => {
+    expect(touchedAttributes(before, seenEvidence([...texts, "The music was way too loud."], false))).toEqual(["noise_level"]);
+    expect(touchedAttributes(before, seenEvidence([...texts, "Fast wifi, outlets at every seat."], false)))
+      .toEqual(["wifi_quality", "outlet_availability", "seating_availability"]);
+  });
+
+  it("text that names no attribute re-asks nothing (no Gemini call)", () => {
+    expect(touchedAttributes(before, seenEvidence([...texts, "Best croissant in town!"], false))).toEqual([]);
+  });
+
+  it("losing a text re-asks the attributes it named: a stored quote may have come from it", () => {
+    expect(touchedAttributes(before, seenEvidence(texts.slice(1), false))).toEqual(["noise_level", "laptop_policy"]);
+  });
+
+  it("the same evidence in another order or spacing changes nothing", () => {
+    expect(touchedAttributes(before, seenEvidence([texts[2], "  so QUIET in the mornings, great for studying. ", texts[1]], false))).toEqual([]);
+  });
+
+  it("asks about all five when there is no record of what the last tag read", () => {
+    expect(touchedAttributes(undefined, before)).toEqual(ALL);
+    expect(touchedAttributes(null, before)).toEqual(ALL);
   });
 });
 
