@@ -821,6 +821,39 @@ export function taggingReason(c) {
 }
 
 /**
+ * What the tagger read about each attribute, as a short fingerprint: for each
+ * attribute, a hash of the texts that name its category (CATEGORY_WORDS), plus
+ * the Yelp free-WiFi flag. Stored as tagging_confidence._seen at every tag.
+ * `texts` is every text the tagger reads: reviews, Google's summary, Reddit
+ * snippets about the cafe, website sentences.
+ *
+ * A text that doesn't name a category can't supply the quote a tag for it
+ * needs (explicitQuotes), so it can't change that tag's stored value.
+ */
+export function seenEvidence(texts, yelpFreeWifi) {
+  const seen = { yelp: yelpFreeWifi === true };
+  const norm = (texts ?? []).map(t => String(t ?? "")).filter(t => t.trim());
+  for (const a of TAG_KEYS) {
+    const named = [...new Set(norm.filter(t => CATEGORY_WORDS[a].test(t)).map(normalizeForMatch))].sort();
+    seen[a] = createHash("sha256").update(JSON.stringify(named)).digest("hex").slice(0, 10);
+  }
+  return seen;
+}
+
+/**
+ * The attributes a re-tag should ask the model about: those whose evidence
+ * changed since the last tag (`prev`, the stored _seen; `now`, seenEvidence of
+ * today's texts). A Yelp flag change touches Wi-Fi only. No stored record
+ * (never tagged, or tagged before records were kept) means all five.
+ * Re-asking an attribute whose evidence didn't change only re-rolls the
+ * model's call on borderline lines: Sep–Dec 2026 quality-gate failures.
+ */
+export function touchedAttributes(prev, now) {
+  if (!prev || typeof prev !== "object") return [...TAG_KEYS];
+  return TAG_KEYS.filter(a => prev[a] !== now[a] || (a === "wifi_quality" && (prev.yelp === true) !== (now.yelp === true)));
+}
+
+/**
  * Google's own summary of ALL of a cafe's reviews, as a prompt block. The
  * tagger otherwise sees only the ~10 reviews we store. It is AI-written by
  * Google, so it informs the tags but is never offered as a quote.
