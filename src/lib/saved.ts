@@ -119,6 +119,15 @@ export function startAccount() {
   if (started || typeof window === "undefined") return;
   started = true;
   startAnalytics();
+  // Any page with ?reset-saves starts this browser over: no saves, and the
+  // sign-in prompt can show again. For testing; it touches nothing in an account.
+  const url = new URL(window.location.href);
+  if (url.searchParams.has("reset-saves")) {
+    store(LIST_KEY, null);
+    store(PROMPT_KEY, null);
+    url.searchParams.delete("reset-saves");
+    window.history.replaceState(window.history.state, "", url);
+  }
   set({ ids: parseSaved(read(LIST_KEY)), ready: true });
 
   // Another tab saved something.
