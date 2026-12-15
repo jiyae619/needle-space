@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import ScoreBreakdown from "@/components/ScoreBreakdown";
 import BackLink from "@/components/BackLink";
 import PhotoCarousel from "@/components/PhotoCarousel";
+import { SaveButton } from "@/components/Saved";
 import { seattleNow } from "@/lib/open-now";
 import type { CafeMood } from "@/lib/types";
 
@@ -137,6 +138,7 @@ export default async function CafeDetailPage({
           {cafe.phone && <p className="rc-fine">{cafe.phone}</p>}
           <div className="rc-actions">
             <a href={googleMapsUrl} target="_blank" rel="noopener noreferrer" className="rc-btn rc-btn-primary">Directions ↗</a>
+            <SaveButton cafeId={cafe.id} name={cafe.name} big />
             {cafe.website && <a href={cafe.website} target="_blank" rel="noopener noreferrer" className="rc-btn">Website ↗</a>}
           </div>
         </section>

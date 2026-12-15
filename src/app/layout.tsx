@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import SiteHeader from "@/components/SiteHeader";
+import { AccountRoot } from "@/components/Saved";
 import { display, mono, marker } from "./fonts";
 import "./globals.css";
 
@@ -22,6 +23,9 @@ export default function RootLayout({
 
         {/* Main content */}
         <main className="flex-1">{children}</main>
+
+        {/* Saved-list sync, analytics, and the sign-in prompt */}
+        <AccountRoot />
       </body>
     </html>
   );

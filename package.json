@@ -24,6 +24,7 @@
     "@supabase/supabase-js": "^2.101.1",
     "lru-cache": "^11.0.2",
     "next": "16.2.2",
+    "posthog-js": "^1.461.0",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "three": "^0.170.0",

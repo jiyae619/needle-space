@@ -842,3 +842,45 @@ h1, h2, h3, .font-display {
 @media (prefers-reduced-motion: reduce) {
   .ct *, .ct *::before, .ct *::after { animation: none !important; transition: none !important; }
 }
+
+/* ── Saved cafes (src/components/Saved.tsx, /saved) ─────────── */
+.ct-t-acts { display: inline-flex; align-items: center; gap: 12px; }
+.sv-btn { position: relative; z-index: 2; display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 2px;
+  border: 0; background: none; color: inherit; font: inherit; font-weight: 800; cursor: pointer; }
+.sv-btn[aria-pressed="true"], .sv-btn-big[aria-pressed="true"] { color: var(--gs-rose); }
+.sv-btn-big { gap: 8px; cursor: pointer; background: transparent; }
+.sv-btn:focus-visible, .sv-btn-big:focus-visible, .sv-link:focus-visible { outline: 2px solid var(--gs-accent); outline-offset: 2px; }
+/* The sheet rises from the bottom on phones and settles in the middle on wider
+   screens; the scrim fades. Closing plays it back faster (EXIT_MS in Saved.tsx). */
+.sv-scrim { position: fixed; inset: 0; z-index: 100; display: flex; align-items: flex-end; justify-content: center; padding: 12px;
+  background: rgba(51, 39, 31, .38); animation: sv-fade 260ms var(--gs-ease) both; }
+.sv-sheet { width: 100%; max-width: 420px; padding: 22px 20px 18px; display: grid; gap: 12px; color: var(--gs-espresso); outline: none;
+  background: var(--gs-ticket); border: 1px solid rgba(139, 112, 88, .25); border-radius: 16px;
+  box-shadow: 0 2px 6px rgba(51, 39, 31, .08), 0 24px 48px -20px rgba(51, 39, 31, .38);
+  animation: sv-rise 380ms cubic-bezier(.22, 1, .36, 1) both; }
+.sv-scrim.is-closing { animation: sv-fade-out 220ms cubic-bezier(.4, 0, 1, 1) both; }
+.sv-scrim.is-closing .sv-sheet { animation: sv-sink 220ms cubic-bezier(.4, 0, 1, 1) both; }
+@media (min-width: 640px) {
+  .sv-scrim { align-items: center; }
+  .sv-sheet { animation-name: sv-pop; }
+  .sv-scrim.is-closing .sv-sheet { animation-name: sv-unpop; }
+}
+@keyframes sv-fade { from { opacity: 0; } }
+@keyframes sv-fade-out { to { opacity: 0; } }
+@keyframes sv-rise { from { transform: translateY(48px); opacity: 0; } }
+@keyframes sv-sink { to { transform: translateY(32px); opacity: 0; } }
+@keyframes sv-pop { from { transform: translateY(12px) scale(.97); opacity: 0; } }
+@keyframes sv-unpop { to { transform: translateY(6px) scale(.98); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .sv-scrim, .sv-sheet, .sv-scrim.is-closing, .sv-scrim.is-closing .sv-sheet { animation-duration: 1ms; }
+}
+.sv-title { margin: -4px 0 0; font: 800 1.9rem/.95 var(--font-display), sans-serif; font-stretch: 75%; letter-spacing: -.03em; }
+.sv-body { margin: 0; font-size: .95rem; line-height: 1.45; color: var(--gs-ink); }
+.sv-check { display: flex; gap: 10px; align-items: flex-start; font-size: .85rem; line-height: 1.4; color: var(--gs-ink); cursor: pointer; }
+.sv-check input { width: 18px; height: 18px; margin-top: 1px; flex: none; accent-color: var(--gs-accent); }
+.sv-wide { flex: none; width: 100%; cursor: pointer; }
+.sv-inline { flex: none; margin-top: 10px; cursor: pointer; }
+.sv-account { margin-top: 16px; display: grid; gap: 10px; max-width: 520px; }
+.sv-link { padding: 0; border: 0; background: none; color: var(--gs-kraft); font: 700 .72rem/1.4 var(--gs-mono); letter-spacing: .06em;
+  text-transform: uppercase; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.sv-link:disabled { opacity: .5; cursor: default; }
