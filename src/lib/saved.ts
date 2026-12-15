@@ -165,7 +165,8 @@ export function toggleSave(cafeId: string) {
 
   if (saved && accountsEnabled && shouldOfferSignIn(ids.length, !!userId, read(PROMPT_KEY) === "shown")) {
     store(PROMPT_KEY, "shown");
-    openSignIn("second_save");
+    // Let the heart fill and settle before the sheet rises.
+    setTimeout(() => openSignIn("second_save"), 450);
   }
 }
 

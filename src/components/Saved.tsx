@@ -5,7 +5,7 @@
 // State and sync live in src/lib/saved.ts; the /saved list is
 // src/app/saved/SavedClient.tsx.
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Heart } from "@phosphor-icons/react";
 import { closeSignIn, signInWithGoogle, startAccount, toggleSave, useAccount } from "@/lib/saved";
 
@@ -39,21 +39,36 @@ export function SavedNavLink() {
 /** Mounted once in the layout: starts sync and analytics, shows the prompt. */
 export function AccountRoot() {
   const { promptOpen } = useAccount();
+  // Stays mounted for the exit animation after the prompt is closed.
+  const [shown, setShown] = useState(false);
   useEffect(() => startAccount(), []);
-  return promptOpen ? <SignInPrompt /> : null;
+  if (promptOpen && !shown) setShown(true);
+  return shown ? <SignInPrompt closing={!promptOpen} onGone={() => setShown(false)} /> : null;
 }
 
-function SignInPrompt() {
+const EXIT_MS = 220;
+
+function SignInPrompt({ closing, onGone }: { closing: boolean; onGone: () => void }) {
   const [researchOk, setOk] = useState(false);
   const [busy, setBusy] = useState(false);
+  const sheet = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    sheet.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeSignIn(); };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // No page scrolling behind the sheet.
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = overflow; };
   }, []);
+  useEffect(() => {
+    if (!closing) return;
+    const t = setTimeout(onGone, EXIT_MS);
+    return () => clearTimeout(t);
+  }, [closing, onGone]);
   return (
-    <div className="sv-scrim" onClick={e => { if (e.target === e.currentTarget) closeSignIn(); }}>
-      <div className="sv-sheet gs-popover" role="dialog" aria-modal="true" aria-labelledby="sv-title">
+    <div className={`sv-scrim${closing ? " is-closing" : ""}`} onClick={e => { if (e.target === e.currentTarget) closeSignIn(); }}>
+      <div ref={sheet} tabIndex={-1} className="sv-sheet" role="dialog" aria-modal="true" aria-labelledby="sv-title">
         <p className="rc-h">Your list is growing</p>
         <h2 id="sv-title" className="sv-title">Keep it on every device</h2>
         <p className="sv-body">
