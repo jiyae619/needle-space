@@ -219,7 +219,17 @@ export async function setResearchOk(ok: boolean) {
   const { error } = await sb.from("visitor_prefs").upsert({
     user_id: userId, research_ok: ok, research_ok_at: new Date().toISOString(),
   });
-  if (error) { console.error("[saved] opt-in failed:", error.message); set({ researchOk: prev }); }
+  if (error) { console.error("[saved] opt-in failed:", error.message); set({ researchOk: prev }); return; }
+  if (ok) void sendWelcomeEmail();
+}
+
+// The server sends the welcome email once per visitor, from needlespace19;
+// if this call fails, scripts/send-welcome-emails.mjs sends it later.
+async function sendWelcomeEmail() {
+  const token = (await db()?.auth.getSession())?.data.session?.access_token;
+  if (!token) return;
+  await fetch("/api/welcome-email", { method: "POST", headers: { Authorization: `Bearer ${token}` } })
+    .catch(() => { /* the catch-up job will send it */ });
 }
 
 export async function signOut() {

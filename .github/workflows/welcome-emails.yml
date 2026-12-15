@@ -1,0 +1,32 @@
+name: Welcome emails
+# Catch-up for the welcome email to visitors who ticked "OK to email me".
+# The site sends it the moment they opt in; this sends to anyone it missed.
+on:
+  schedule:
+    - cron: "17 */4 * * *"   # every 4 hours
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: list who would get it, send nothing"
+        type: boolean
+        default: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Send welcome emails
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          WELCOME_BOOKING_URL: ${{ vars.WELCOME_BOOKING_URL }}
+        run: node scripts/send-welcome-emails.mjs ${{ inputs.dry_run && '--dry-run' || '' }}
