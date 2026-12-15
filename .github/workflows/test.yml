@@ -1,5 +1,6 @@
 # Runs the unit test suite + linter on every push and PR.
-# No secrets needed — tests are pure-logic (no Supabase / Voyage calls).
+# Tests need no secrets (pure logic). The migrations-applied job reads the live
+# database schema with the service role key, on PRs only.
 name: test
 
 on:
@@ -19,3 +20,24 @@ jobs:
       - run: npm test
       - run: npm run lint
       - run: npx tsc --noEmit
+
+  # Migrations are run by hand in the Supabase SQL editor, and previews,
+  # staging and the daily pipeline all use the live database. This fails a PR
+  # whose migration files add tables, columns or functions the live database
+  # doesn't have yet, so the code can't merge before its migration runs.
+  # Read-only; does nothing when no file under supabase/migrations/ changed.
+  migrations-applied:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Check the PR's migrations are in the live database
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/check-migrations-applied.mjs

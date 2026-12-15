@@ -14,7 +14,7 @@ Live at https://needle-space.netlify.app. About 470 cafes in the catalog.
 ## Tech Stack
 - **Framework:** Next.js 16 (App Router). Middleware lives in `src/proxy.ts` (Next 16 naming).
 - **Database:** Supabase (PostgreSQL + pgvector), Supabase Storage bucket `cafe-photos`
-- **Auth:** None for visitors. `/admin` and `/api/admin/*` use HTTP Basic auth with `ADMIN_PASSWORD`, plus `ADMIN_USERNAME` when set (any username otherwise); 404 when the password is unset outside dev.
+- **Auth:** Optional Google sign-in for visitors (Supabase Auth), only to keep saved cafes across devices; everything else works signed out. `/admin` and `/api/admin/*` use HTTP Basic auth with `ADMIN_PASSWORD`, plus `ADMIN_USERNAME` when set (any username otherwise); 404 when the password is unset outside dev.
 - **Maps:** Google Maps JavaScript API (browser key)
 - **Cafe Data:** Google Places API, pulled only by pipeline scripts, never on user requests
 - **AI:** Voyage-3 embeddings (search), Gemini 2.5 Flash (tagging + vision), LangGraph.js (tagging graph)
@@ -43,8 +43,11 @@ Live at https://needle-space.netlify.app. About 470 cafes in the catalog.
   - Hybrid full-text + vector ranking (built, off behind `SEARCH_HYBRID`) and a v2 embedding text (built, off behind `EMBED_TEXT_VERSION`)
   - Cumulative before/after quality gate with history, weekly eval (tag accuracy vs human labels, search nDCG/MRR), tagging run traces
 
+- **Saved cafes (Dec 2026):** ♡ Save on tickets and cafe pages, works signed out (browser only). After the 2nd save, a one-time prompt offers Google sign-in to sync the list (`saved_cafes`) with an unticked research opt-in (`visitor_prefs.research_ok`). Signed out, the header heart offers sign-in ("Welcome back") so returning visitors can bring their list to a new device; signed in, it opens `/saved`, which lists them and lets visitors sign out or delete their account. `?reset-saves` on any page clears this browser's saves and the once-only prompt (for testing). `/privacy` explains it. Code: `src/lib/saved.ts`, `src/components/Saved.tsx`.
+- **Analytics (Dec 2026):** PostHog, cookieless, off unless `NEXT_PUBLIC_POSTHOG_KEY` is set (`src/lib/analytics.ts`). Events: `cafe_saved`/`cafe_unsaved` (with `saved_count`), `signin_prompt_shown`/`_dismissed`, `signin_clicked`, `signed_in`, `signed_out`; autocapture records Directions taps. Never send emails or account ids to PostHog.
+
 ### Out of Scope (still)
-- Visitor accounts / authentication
+- Visitor profiles beyond the saved list and research opt-in
 - Public user reviews, check-ins, ratings
 - Personalized recommendations
 - Cafe owner dashboard
@@ -82,7 +85,7 @@ Live at https://needle-space.netlify.app. About 470 cafes in the catalog.
 - Migrations live in `supabase/migrations/` and are applied by hand in the Supabase SQL editor, in filename order.
 - Make every migration idempotent (`if not exists`, `create or replace`) and end it with a check query that returns true/false per change.
 - Automatic Data API grants are off on this project. Every new table, sequence or function needs an explicit `grant ... to service_role`. Give `anon` nothing it doesn't need.
-- Run the migration before merging code that reads new columns, or the live site's queries fail.
+- Run the migration before merging code that reads new columns, or the live site's queries fail. The `migrations-applied` PR check (`scripts/check-migrations-applied.mjs`) fails a PR whose migration files add tables, columns or functions the live database lacks.
 
 ## Code Conventions
 - Keep it simple — this is an MVP, not an enterprise app

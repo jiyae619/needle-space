@@ -8,6 +8,7 @@ import { isOpenNow } from "@/lib/open-now";
 import { matchesFilters } from "@/lib/search-filters";
 import { computeMergedScore } from "@/lib/score";
 import type { Cafe, Filters } from "@/lib/types";
+import { SaveButton } from "./Saved";
 
 export type TicketLine = "noise" | "outlets" | "wifi" | "hours" | "area";
 export type TicketChecks = Partial<Record<TicketLine, boolean | null>>;
@@ -91,7 +92,10 @@ export default function Ticket({ cafe: c, now, clock, checks = {}, match = true,
           </p>
           <div className="ct-t-foot">
             <span className={`ct-t-open${open ? " is-open" : ""}`} suppressHydrationWarning>{open ? "Open now" : "Closed now"}</span>
-            <a href={mapsUrl(c)} target="_blank" rel="noopener noreferrer">Directions ↗</a>
+            <span className="ct-t-acts">
+              <SaveButton cafeId={c.id} name={c.name} />
+              <a href={mapsUrl(c)} target="_blank" rel="noopener noreferrer">Directions ↗</a>
+            </span>
           </div>
           {!match && <span className="ct-stamp" aria-hidden="true">Maybe next time!</span>}
           <span className="sr-only">{match ? "Fits your order." : "Maybe next time: doesn't fit every part of your order."}</span>
