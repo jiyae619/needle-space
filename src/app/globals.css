@@ -884,3 +884,11 @@ h1, h2, h3, .font-display {
 .sv-link { padding: 0; border: 0; background: none; color: var(--gs-kraft); font: 700 .72rem/1.4 var(--gs-mono); letter-spacing: .06em;
   text-transform: uppercase; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .sv-link:disabled { opacity: .5; cursor: default; }
+
+/* ── Privacy policy (/privacy): long-form text on the receipt ─── */
+.pv p, .pv li { font-family: var(--font-display), "Helvetica Neue", Arial, sans-serif; font-size: .95rem; line-height: 1.55;
+  letter-spacing: 0; text-transform: none; color: var(--gs-ink); }
+.pv p { margin: 0 0 10px; }
+.pv h3 { margin: 14px 0 6px; font: 800 1rem/1.3 var(--font-display), sans-serif; letter-spacing: 0; text-transform: none; color: var(--gs-espresso); }
+.pv ul { margin: 0 0 10px; padding-left: 1.1rem; list-style: disc; display: grid; gap: 6px; }
+.pv a { color: var(--gs-accent); text-decoration: underline; text-underline-offset: 3px; }
