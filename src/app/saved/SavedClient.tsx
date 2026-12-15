@@ -35,7 +35,7 @@ export default function SavedClient({ rows, photoBase }: { rows: CounterRow[]; p
               <label className="sv-check">
                 <input type="checkbox" checked={!!researchOk} disabled={researchOk == null}
                   onChange={e => void setResearchOk(e.target.checked)} />
-                <span>OK to email me about a 10-minute chat on how I find places to work.</span>
+                <span>OK to email me about a 10-minute chat and early Needle Space coworking meetups.</span>
               </label>
               <div className="flex gap-4 flex-wrap">
                 <button type="button" className="sv-link" onClick={() => void signOut()}>Sign out</button>

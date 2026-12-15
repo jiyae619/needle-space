@@ -32,8 +32,9 @@ export default function PrivacyPage() {
         <section className="rc-section">
           <h2 className="rc-h">Emails</h2>
           <p className="rc-note">
-            We only email you if you ticked &ldquo;OK to email me about a 10-minute chat&rdquo;, and only about
-            that. You can untick it any time on your Saved page. We never sell or share your email.
+            We only email you if you ticked the &ldquo;OK to email me&rdquo; box, and only about a short research
+            chat and Needle Space coworking meetups. You can untick it any time on your Saved page. We never sell or
+            share your email.
           </p>
         </section>
 

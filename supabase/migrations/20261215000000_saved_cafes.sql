@@ -2,15 +2,17 @@
 --
 --   saved_cafes    one row per (visitor, cafe) they saved. Visitors who never
 --                  sign in keep their list in the browser only.
---   visitor_prefs  research_ok: the visitor ticked "OK to email me about a short
---                  chat". Never pre-ticked. Only these visitors may be emailed.
+--   visitor_prefs  research_ok: the visitor ticked "OK to email me" (a short
+--                  research chat, and Needle Space coworking meetups). Never
+--                  pre-ticked. Only these visitors may be emailed.
 --
 -- Row-level security: a signed-in visitor reads and writes only their own rows,
 -- straight from the browser. anon gets nothing. Deleting the auth user (from the
 -- site's "Delete my account", or the Supabase dashboard) removes both.
 --
--- Additive and idempotent. Run it BEFORE merging the code that uses these
--- tables: paste the whole file into the Supabase SQL editor with nothing
+-- Additive and idempotent: it only creates two new, empty tables and their
+-- rules. Nothing existing is changed or removed. Run it BEFORE merging the
+-- code that uses these tables: paste the whole file into the Supabase SQL editor with nothing
 -- highlighted. Every value in the last row should read true.
 --
 -- To list who agreed to be contacted (run in the SQL editor; never expose it):
@@ -38,20 +40,24 @@ create table if not exists public.visitor_prefs (
 alter table public.saved_cafes   enable row level security;
 alter table public.visitor_prefs enable row level security;
 
-drop policy if exists "own saved cafes" on public.saved_cafes;
-create policy "own saved cafes" on public.saved_cafes
-  for all to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
+-- Created only if missing, so re-running changes nothing.
+do $$
+begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'saved_cafes' and policyname = 'own saved cafes') then
+    create policy "own saved cafes" on public.saved_cafes
+      for all to authenticated
+      using ((select auth.uid()) = user_id)
+      with check ((select auth.uid()) = user_id);
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'visitor_prefs' and policyname = 'own prefs') then
+    create policy "own prefs" on public.visitor_prefs
+      for all to authenticated
+      using ((select auth.uid()) = user_id)
+      with check ((select auth.uid()) = user_id);
+  end if;
+end $$;
 
-drop policy if exists "own prefs" on public.visitor_prefs;
-create policy "own prefs" on public.visitor_prefs
-  for all to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
-
--- Automatic Data API grants are off on this project.
-revoke all on table public.saved_cafes, public.visitor_prefs from anon;
+-- Automatic Data API grants are off on this project, so anon gets nothing.
 grant select, insert, update, delete on table public.saved_cafes   to authenticated, service_role;
 grant select, insert, update         on table public.visitor_prefs to authenticated, service_role;
 grant delete                         on table public.visitor_prefs to service_role;

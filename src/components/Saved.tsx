@@ -63,8 +63,8 @@ function SignInPrompt() {
         <label className="sv-check">
           <input type="checkbox" checked={researchOk} onChange={e => setOk(e.target.checked)} />
           <span>
-            OK to email me about a 10-minute chat on how I find places to work. As thanks I&apos;ll send you a
-            short list of cafes picked for how you work.
+            OK to email me about a 10-minute chat on how I find places to work. As thanks, you&apos;ll join as an
+            early member of the Needle Space community: coworking meetups at great cafes.
           </span>
         </label>
         <button type="button" className="rc-btn rc-btn-primary sv-wide" disabled={busy}
