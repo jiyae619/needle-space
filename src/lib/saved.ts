@@ -48,10 +48,16 @@ export interface AccountState {
   email: string | null;
   researchOk: boolean | null;  // null until read from the account
   promptOpen: boolean;
+  promptSource: PromptSource;  // which words the prompt shows
   ready: boolean;              // false until this browser's list is read
+  authKnown: boolean;          // false until Supabase says signed in or not
 }
 
-const EMPTY: AccountState = { ids: [], email: null, researchOk: null, promptOpen: false, ready: false };
+export type PromptSource = "second_save" | "saved_page" | "header";
+
+const EMPTY: AccountState = {
+  ids: [], email: null, researchOk: null, promptOpen: false, promptSource: "second_save", ready: false, authKnown: false,
+};
 let state = EMPTY;
 let userId: string | null = null;
 const listeners = new Set<() => void>();
@@ -137,6 +143,7 @@ export function startAccount() {
   if (!sb) return;
   sb.auth.onAuthStateChange((event, session) => {
     const user = session?.user ?? null;
+    if (!state.authKnown) set({ authKnown: true });
     if (user && user.id !== userId) {
       userId = user.id;
       set({ email: user.email ?? null });
@@ -179,9 +186,9 @@ export function toggleSave(cafeId: string) {
   }
 }
 
-export function openSignIn(source: "second_save" | "saved_page") {
+export function openSignIn(source: PromptSource) {
   track("signin_prompt_shown", { source });
-  set({ promptOpen: true });
+  set({ promptOpen: true, promptSource: source });
 }
 
 export function closeSignIn() {

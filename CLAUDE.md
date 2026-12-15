@@ -43,7 +43,7 @@ Live at https://needle-space.netlify.app. About 470 cafes in the catalog.
   - Hybrid full-text + vector ranking (built, off behind `SEARCH_HYBRID`) and a v2 embedding text (built, off behind `EMBED_TEXT_VERSION`)
   - Cumulative before/after quality gate with history, weekly eval (tag accuracy vs human labels, search nDCG/MRR), tagging run traces
 
-- **Saved cafes (Dec 2026):** ♡ Save on tickets and cafe pages, works signed out (browser only). After the 2nd save, a one-time prompt offers Google sign-in to sync the list (`saved_cafes`) with an unticked research opt-in (`visitor_prefs.research_ok`). `/saved` lists them; visitors can sign out or delete their account there. `/privacy` explains it. Code: `src/lib/saved.ts`, `src/components/Saved.tsx`.
+- **Saved cafes (Dec 2026):** ♡ Save on tickets and cafe pages, works signed out (browser only). After the 2nd save, a one-time prompt offers Google sign-in to sync the list (`saved_cafes`) with an unticked research opt-in (`visitor_prefs.research_ok`). Signed out, the header heart offers sign-in ("Welcome back") so returning visitors can bring their list to a new device; signed in, it opens `/saved`, which lists them and lets visitors sign out or delete their account. `?reset-saves` on any page clears this browser's saves and the once-only prompt (for testing). `/privacy` explains it. Code: `src/lib/saved.ts`, `src/components/Saved.tsx`.
 - **Analytics (Dec 2026):** PostHog, cookieless, off unless `NEXT_PUBLIC_POSTHOG_KEY` is set (`src/lib/analytics.ts`). Events: `cafe_saved`/`cafe_unsaved` (with `saved_count`), `signin_prompt_shown`/`_dismissed`, `signin_clicked`, `signed_in`, `signed_out`; autocapture records Directions taps. Never send emails or account ids to PostHog.
 
 ### Out of Scope (still)

@@ -47,11 +47,13 @@ export default function SavedClient({ rows, photoBase }: { rows: CounterRow[]; p
                 }}>{deleting ? "Deleting…" : "Delete my account"}</button>
               </div>
             </div>
-          ) : cafes.length > 0 && (
+          ) : (
             <div className="sv-account">
-              <p className="rc-fine">This list lives only in this browser.</p>
+              <p className="rc-fine">
+                {cafes.length > 0 ? "This list lives only in this browser." : "Saved cafes on another device? Sign in to see them here."}
+              </p>
               <button type="button" className="rc-btn rc-btn-primary sv-inline" onClick={() => openSignIn("saved_page")}>
-                Keep it on every device
+                {cafes.length > 0 ? "Keep it on every device" : "Sign in with Google"}
               </button>
             </div>
           ))}

@@ -7,7 +7,9 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Heart } from "@phosphor-icons/react";
-import { closeSignIn, signInWithGoogle, startAccount, toggleSave, useAccount } from "@/lib/saved";
+import {
+  accountsEnabled, closeSignIn, openSignIn, signInWithGoogle, startAccount, toggleSave, useAccount,
+} from "@/lib/saved";
 
 export function SaveButton({ cafeId, name, big = false }: { cafeId: string; name: string; big?: boolean }) {
   const { ids } = useAccount();
@@ -26,10 +28,18 @@ export function SaveButton({ cafeId, name, big = false }: { cafeId: string; name
   );
 }
 
+// Signed out (on a new device, say), the heart offers sign-in first, so a
+// returning visitor can bring back their list. Signed in, it opens /saved.
 export function SavedNavLink() {
-  const { ids } = useAccount();
+  const { ids, email, authKnown } = useAccount();
+  const offerSignIn = accountsEnabled && authKnown && !email;
   return (
-    <Link href="/saved" className="ns-chip gap-1" aria-label={`Saved cafes (${ids.length})`}>
+    <Link
+      href="/saved"
+      className="ns-chip gap-1"
+      aria-label={`Saved cafes (${ids.length})`}
+      onClick={e => { if (offerSignIn) { e.preventDefault(); openSignIn("header"); } }}
+    >
       <Heart weight={ids.length ? "fill" : "bold"} size={13} aria-hidden="true" />
       {ids.length > 0 && <span>{ids.length}</span>}
     </Link>
@@ -48,7 +58,23 @@ export function AccountRoot() {
 
 const EXIT_MS = 220;
 
+const COPY = {
+  growing: {
+    eyebrow: "Your list is growing",
+    title: "Keep it on every device",
+    body: "Your saved cafes live only in this browser right now. Sign in with Google and they follow you to your phone, laptop, anywhere.",
+  },
+  returning: {
+    eyebrow: "Your saved cafes",
+    title: "Welcome back",
+    body: "Sign in with Google to see the cafes you saved, on this device and every other one.",
+  },
+};
+
 function SignInPrompt({ closing, onGone }: { closing: boolean; onGone: () => void }) {
+  const { promptSource, ids } = useAccount();
+  const fromHeader = promptSource === "header";
+  const copy = fromHeader ? COPY.returning : COPY.growing;
   const [researchOk, setOk] = useState(false);
   const [busy, setBusy] = useState(false);
   const sheet = useRef<HTMLDivElement>(null);
@@ -69,12 +95,9 @@ function SignInPrompt({ closing, onGone }: { closing: boolean; onGone: () => voi
   return (
     <div className={`sv-scrim${closing ? " is-closing" : ""}`} onClick={e => { if (e.target === e.currentTarget) closeSignIn(); }}>
       <div ref={sheet} tabIndex={-1} className="sv-sheet" role="dialog" aria-modal="true" aria-labelledby="sv-title">
-        <p className="rc-h">Your list is growing</p>
-        <h2 id="sv-title" className="sv-title">Keep it on every device</h2>
-        <p className="sv-body">
-          Your saved cafes live only in this browser right now. Sign in with Google and they follow you to your phone,
-          laptop, anywhere.
-        </p>
+        <p className="rc-h">{copy.eyebrow}</p>
+        <h2 id="sv-title" className="sv-title">{copy.title}</h2>
+        <p className="sv-body">{copy.body}</p>
         <label className="sv-check">
           <input type="checkbox" checked={researchOk} onChange={e => setOk(e.target.checked)} />
           <span>
@@ -86,7 +109,13 @@ function SignInPrompt({ closing, onGone }: { closing: boolean; onGone: () => voi
           onClick={() => { setBusy(true); void signInWithGoogle(researchOk); }}>
           {busy ? "Opening Google…" : "Sign in with Google"}
         </button>
-        <button type="button" className="rc-btn sv-wide" onClick={closeSignIn}>Not now</button>
+        {fromHeader && ids.length > 0 ? (
+          <Link href="/saved" className="rc-btn sv-wide" onClick={closeSignIn}>
+            See the {ids.length} saved on this device
+          </Link>
+        ) : (
+          <button type="button" className="rc-btn sv-wide" onClick={closeSignIn}>Not now</button>
+        )}
         <p className="rc-fine">
           We get your email and your saved list, nothing else. <Link href="/privacy" className="underline underline-offset-2">Privacy</Link>
         </p>
