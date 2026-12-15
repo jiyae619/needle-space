@@ -22,7 +22,7 @@ export const WELCOME = {
   fromName: "Joy from Needle Space",
   paragraphs: [
     "Hi there,",
-    "Thanks for saying yes. You're one of the first people to join Needle Space, and that means a lot. I'm building it on my own to make finding a good cafe to work from a little less of a gamble.",
+    "Thanks for saying yes. You're one of the first people to join Needle Space, and that means a lot. It's a site for quickly finding a good cafe to work from around Seattle.",
     "Two things, both optional:",
     BOOKING_URL
       ? `1. A 10-minute chat. I'd love to hear how you pick a place to work: what makes a cafe a yes, and what sends you home. Pick a time that suits you here: ${BOOKING_URL}`
