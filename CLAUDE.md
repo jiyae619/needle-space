@@ -14,7 +14,7 @@ Live at https://needle-space.netlify.app. About 470 cafes in the catalog.
 ## Tech Stack
 - **Framework:** Next.js 16 (App Router). Middleware lives in `src/proxy.ts` (Next 16 naming).
 - **Database:** Supabase (PostgreSQL + pgvector), Supabase Storage bucket `cafe-photos`
-- **Auth:** None for visitors. `/admin` and `/api/admin/*` use HTTP Basic auth with `ADMIN_PASSWORD`, plus `ADMIN_USERNAME` when set (any username otherwise); 404 when the password is unset outside dev.
+- **Auth:** Optional Google sign-in for visitors (Supabase Auth), only to keep saved cafes across devices; everything else works signed out. `/admin` and `/api/admin/*` use HTTP Basic auth with `ADMIN_PASSWORD`, plus `ADMIN_USERNAME` when set (any username otherwise); 404 when the password is unset outside dev.
 - **Maps:** Google Maps JavaScript API (browser key)
 - **Cafe Data:** Google Places API, pulled only by pipeline scripts, never on user requests
 - **AI:** Voyage-3 embeddings (search), Gemini 2.5 Flash (tagging + vision), LangGraph.js (tagging graph)
@@ -43,8 +43,11 @@ Live at https://needle-space.netlify.app. About 470 cafes in the catalog.
   - Hybrid full-text + vector ranking (built, off behind `SEARCH_HYBRID`) and a v2 embedding text (built, off behind `EMBED_TEXT_VERSION`)
   - Cumulative before/after quality gate with history, weekly eval (tag accuracy vs human labels, search nDCG/MRR), tagging run traces
 
+- **Saved cafes (Dec 2026):** ♡ Save on tickets and cafe pages, works signed out (browser only). After the 2nd save, a one-time prompt offers Google sign-in to sync the list (`saved_cafes`) with an unticked research opt-in (`visitor_prefs.research_ok`). `/saved` lists them; visitors can sign out or delete their account there. `/privacy` explains it. Code: `src/lib/saved.ts`, `src/components/Saved.tsx`.
+- **Analytics (Dec 2026):** PostHog, cookieless, off unless `NEXT_PUBLIC_POSTHOG_KEY` is set (`src/lib/analytics.ts`). Events: `cafe_saved`/`cafe_unsaved` (with `saved_count`), `signin_prompt_shown`/`_dismissed`, `signin_clicked`, `signed_in`, `signed_out`; autocapture records Directions taps. Never send emails or account ids to PostHog.
+
 ### Out of Scope (still)
-- Visitor accounts / authentication
+- Visitor profiles beyond the saved list and research opt-in
 - Public user reviews, check-ins, ratings
 - Personalized recommendations
 - Cafe owner dashboard

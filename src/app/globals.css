@@ -842,3 +842,25 @@ h1, h2, h3, .font-display {
 @media (prefers-reduced-motion: reduce) {
   .ct *, .ct *::before, .ct *::after { animation: none !important; transition: none !important; }
 }
+
+/* ── Saved cafes (src/components/Saved.tsx, /saved) ─────────── */
+.ct-t-acts { display: inline-flex; align-items: center; gap: 12px; }
+.sv-btn { position: relative; z-index: 2; display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 2px;
+  border: 0; background: none; color: inherit; font: inherit; font-weight: 800; cursor: pointer; }
+.sv-btn[aria-pressed="true"], .sv-btn-big[aria-pressed="true"] { color: var(--gs-rose); }
+.sv-btn-big { gap: 8px; cursor: pointer; background: transparent; }
+.sv-btn:focus-visible, .sv-btn-big:focus-visible, .sv-link:focus-visible { outline: 2px solid var(--gs-accent); outline-offset: 2px; }
+.sv-scrim { position: fixed; inset: 0; z-index: 100; display: flex; align-items: flex-end; justify-content: center; padding: 12px;
+  background: rgba(51, 39, 31, .38); }
+@media (min-width: 640px) { .sv-scrim { align-items: center; } }
+.sv-sheet { width: 100%; max-width: 420px; padding: 22px 20px 18px; display: grid; gap: 12px; color: var(--gs-espresso); }
+.sv-title { margin: -4px 0 0; font: 800 1.9rem/.95 var(--font-display), sans-serif; font-stretch: 75%; letter-spacing: -.03em; }
+.sv-body { margin: 0; font-size: .95rem; line-height: 1.45; color: var(--gs-ink); }
+.sv-check { display: flex; gap: 10px; align-items: flex-start; font-size: .85rem; line-height: 1.4; color: var(--gs-ink); cursor: pointer; }
+.sv-check input { width: 18px; height: 18px; margin-top: 1px; flex: none; accent-color: var(--gs-accent); }
+.sv-wide { flex: none; width: 100%; cursor: pointer; }
+.sv-inline { flex: none; margin-top: 10px; cursor: pointer; }
+.sv-account { margin-top: 16px; display: grid; gap: 10px; max-width: 520px; }
+.sv-link { padding: 0; border: 0; background: none; color: var(--gs-kraft); font: 700 .72rem/1.4 var(--gs-mono); letter-spacing: .06em;
+  text-transform: uppercase; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.sv-link:disabled { opacity: .5; cursor: default; }

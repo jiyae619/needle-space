@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import AlgorithmExplainer from "./AlgorithmExplainer";
+import { SavedNavLink } from "./Saved";
 
 // "See all" and Map share /explore, told apart by ?view=map. Reading the query
 // needs a Suspense boundary; until it resolves (view undefined) neither link
@@ -45,6 +46,7 @@ export default function SiteHeader() {
           <Suspense fallback={<NavLinks />}>
             <LiveNavLinks />
           </Suspense>
+          <SavedNavLink />
         </nav>
       </div>
     </header>
