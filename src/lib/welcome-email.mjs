@@ -18,8 +18,8 @@ const SITE = "https://needle-space.netlify.app";
 const BOOKING_URL = process.env.WELCOME_BOOKING_URL || "";
 
 export const WELCOME = {
-  subject: "Welcome to Needle Space, early member ☕",
-  fromName: "Jiyae from Needle Space",
+  subject: "Welcome to Needle Space, as an early member!",
+  fromName: "Joy from Needle Space",
   paragraphs: [
     "Hi there,",
     "Thanks for saying yes. You're one of the first people to join Needle Space, and that means a lot. I'm building it on my own to make finding a good cafe to work from a little less of a gamble.",
@@ -27,11 +27,10 @@ export const WELCOME = {
     BOOKING_URL
       ? `1. A 10-minute chat. I'd love to hear how you pick a place to work: what makes a cafe a yes, and what sends you home. Pick a time that suits you here: ${BOOKING_URL}`
       : "1. A 10-minute chat. I'd love to hear how you pick a place to work: what makes a cafe a yes, and what sends you home. Just reply with two or three times that suit you this week or next.",
-    "2. Coworking meetups. You're on the early-member list for Needle Space coworking at good cafes around Seattle. I'll email you before the first one.",
-    "If you'd rather not hear from me, untick the box on your Saved page and I'll stop. No hard feelings.",
-    "See you at a cafe,\nJiyae\nNeedle Space",
+    "2. Coworking meetups. You're on the early-member list for Needle Space coworking at good cafes around Seattle. Look out for your inbox!",
+    "See you at a cafe,\nJoy\nNeedle Space",
   ],
-  footer: `You're getting this because you ticked "OK to email me" on Needle Space. Stop these emails any time: ${SITE}/saved`,
+  footer: `You're getting this email because you ticked "OK to email me" on Needle Space. Stop these emails any time: ${SITE}/saved`,
 };
 
 const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
