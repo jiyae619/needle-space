@@ -102,8 +102,8 @@ export default function PrivacyPage() {
             <li>To understand which features help people and to improve cafe information and search.</li>
             <li>To prevent abuse, such as automated searching.</li>
             <li>
-              Only if you ticked the box: to email you about a short research chat on how you find places to work,
-              and about Needle Space coworking meetups. Untick it any time on your{" "}
+              Only if you ticked the box: to send you one welcome email right away, and to email you about a short
+              research chat on how you find places to work and about Needle Space coworking meetups. Untick it any time on your{" "}
               <Link href="/saved">Saved page</Link> and we will stop.
             </li>
           </ul>
@@ -130,6 +130,7 @@ export default function PrivacyPage() {
             <li><b>Netlify</b>: hosts the website.</li>
             <li><b>PostHog</b>: usage statistics, as described above.</li>
             <li><b>Voyage AI</b>: processes the text of searches.</li>
+            <li><b>Gmail</b>: sends our emails (from needlespace19@gmail.com) to people who agreed to them.</li>
             <li>
               <b>Google</b>: Google sign-in, and Google Maps when you open the map view (Google receives your IP
               address and may set its own cookies when the map loads; see{" "}
