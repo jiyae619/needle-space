@@ -489,6 +489,28 @@ export function keepBackedTag({ value, quotes, prior, priorQuotes }) {
 }
 
 /**
+ * The yelp_free_wifi flag to store after a search. One 10-result search that
+ * doesn't turn up the listing says nothing about the cafe: in the pipeline
+ * logs a "listed" answer was more often followed by "not listed" than by
+ * "listed" again (Dec 2026: 62 cafes kept a Yelp Wi-Fi tag with the flag off).
+ * So a miss never turns the flag off.
+ */
+export function yelpFlag(stored, found) {
+  return stored === true || found === true;
+}
+
+/**
+ * A Wi-Fi tag resting on Yelp's free-WiFi category has no quote, so
+ * keepBackedTag can't protect it. It stays when a re-tag answers "unknown"
+ * (nothing new about Wi-Fi) and the cafe is still flagged. Returns the value
+ * and confidence to store, or null when the rule doesn't apply.
+ */
+export function keptYelpTag({ value, entry, yelpFreeWifi }) {
+  if (value !== "unknown" || entry?.source !== "yelp" || yelpFreeWifi !== true) return null;
+  return { value: "moderate", confidence: entry.confidence ?? 0.55 };
+}
+
+/**
  * For the one-off repair (analyze-reviews-llm.mjs --restore-from-last-pass):
  * the tags a cafe had, with a quote, at the last passing gate (`snap`, from
  * tagSnapshot) that are "unknown" now. Returns a copy of the row with those

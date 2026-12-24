@@ -18,7 +18,8 @@
  *
  *   Yelp, only used to set the yelp_free_wifi boolean — true if Tavily
  *   returns at least one Yelp "free wifi" listing page that mentions this
- *   cafe by name. Yelp snippets are NOT stored as prose evidence.
+ *   cafe by name. Yelp snippets are NOT stored as prose evidence. Once true
+ *   it stays true: a later search that misses the listing proves nothing.
  *
  * v3 (2026-10-05): evidence must be about THIS cafe.
  *   - A Reddit snippet is kept only if it names the cafe (and, for a chain,
@@ -47,7 +48,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { env } from "./_env.mjs";
-import { researchFingerprint, resultsAboutCafe, chainBrands, websiteSentences, websiteToStore } from "./_shared.mjs";
+import { researchFingerprint, resultsAboutCafe, chainBrands, websiteSentences, websiteToStore, yelpFlag } from "./_shared.mjs";
 
 const TAVILY_KEY = env.TAVILY_API_KEY;
 const supabase   = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
@@ -297,7 +298,7 @@ async function main() {
   const CHANGE_AWARE = !error;
   if (!CHANGE_AWARE) {
     console.warn("   ⚠️  web_research_checked_at/web_research_hash missing — apply 20260929010000_research_fingerprint.sql. Every re-check will trigger a re-tag.\n");
-    ({ data: cafes, error } = await load("id, name, neighborhood, web_research_at"));
+    ({ data: cafes, error } = await load("id, name, neighborhood, web_research_at, yelp_free_wifi"));
   }
   if (error) { console.error("❌", error.message); process.exit(1); }
   if (!cafes?.length) { console.log("No cafes match."); return; }
@@ -362,7 +363,8 @@ async function main() {
     // re-read this cafe. A re-check that found the same thing just records
     // that it looked.
     const stamp = new Date().toISOString();
-    const hash = researchFingerprint(reddit, yelpFreeWifi, site);
+    const flagged = yelpFlag(cafe.yelp_free_wifi, yelpFreeWifi);
+    const hash = researchFingerprint(reddit, flagged, site);
     // A cafe researched before fingerprints existed has no stored hash; derive
     // one from the evidence it holds, or the first re-check after the upgrade
     // counts every cafe as changed (2026-10-01: all 464, and 336 needless re-tags).
@@ -371,7 +373,7 @@ async function main() {
       : null);
     const changed = !CHANGE_AWARE || hash !== previous;
     const update = changed
-      ? { web_research_snippets: payload, web_research_at: stamp, yelp_free_wifi: yelpFreeWifi }
+      ? { web_research_snippets: payload, web_research_at: stamp, yelp_free_wifi: flagged }
       : {};
     if (CHANGE_AWARE) Object.assign(update, { web_research_checked_at: stamp, web_research_hash: hash });
 

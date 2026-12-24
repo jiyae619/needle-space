@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeMergedScore as scriptScore, mergeVal, embedText, mergedValues, groundQuotes, researchFingerprint, createRunTrace, GEMINI_PRICE_PER_M, embedTextV2, describeCafe, cityOf, scoreRanking, summarize, taggingReason, seenEvidence, touchedAttributes, reviewSummaryBlock, summaryHasWorkSignal, unknownCount, tagQuality, qualityRegressions, tagAccuracy, accuracyRegressions, tagSnapshot, rowFromSnapshot, neighborhoodFor, isNotACafe, nameKey, brandPhrase, mentionsCafe, chainBrands, resultsAboutCafe, explicitQuotes, keepBackedTag, withLostTags, websiteSentences, attributedQuotes, websiteToStore, applyMood, moodWords, moodSentence, moodPhotoBudget, billingMonthStart, isCafeType, splitCircle, refreshTargets, REFRESH_PER_DAY } from "./_shared.mjs";
+import { computeMergedScore as scriptScore, mergeVal, embedText, mergedValues, groundQuotes, researchFingerprint, createRunTrace, GEMINI_PRICE_PER_M, embedTextV2, describeCafe, cityOf, scoreRanking, summarize, taggingReason, seenEvidence, touchedAttributes, reviewSummaryBlock, summaryHasWorkSignal, unknownCount, tagQuality, qualityRegressions, tagAccuracy, accuracyRegressions, tagSnapshot, rowFromSnapshot, neighborhoodFor, isNotACafe, nameKey, brandPhrase, mentionsCafe, chainBrands, resultsAboutCafe, explicitQuotes, keepBackedTag, keptYelpTag, yelpFlag, withLostTags, websiteSentences, attributedQuotes, websiteToStore, applyMood, moodWords, moodSentence, moodPhotoBudget, billingMonthStart, isCafeType, splitCircle, refreshTargets, REFRESH_PER_DAY } from "./_shared.mjs";
 import { computeMergedScore as appScore } from "../src/lib/score";
 import { mergeTag } from "../src/lib/merge-tags";
 
@@ -489,6 +489,34 @@ describe("a re-tag never erases a tag its sources still back", () => {
   it("never stores quotes with an unknown", () => {
     expect(keepBackedTag({ value: "unknown", quotes: ["stray"], prior: null, priorQuotes: [] }))
       .toEqual({ value: "unknown", quotes: [], keptPrior: false });
+  });
+});
+
+describe("Yelp free-WiFi survives a search or a re-tag that finds nothing", () => {
+  const entry = { source: "yelp", confidence: 0.55, evidence: [] };
+
+  it("a later search that misses the listing leaves the flag on", () => {
+    expect(yelpFlag(true, false)).toBe(true);
+  });
+
+  it("turns the flag on when the listing is found, and stays off until then", () => {
+    expect(yelpFlag(false, true)).toBe(true);
+    expect(yelpFlag(null, false)).toBe(false);
+  });
+
+  it("a missed search doesn't look like new evidence, so it earns no re-tag", () => {
+    expect(researchFingerprint([], yelpFlag(true, false))).toBe(researchFingerprint([], true));
+  });
+
+  it("keeps a Yelp-backed Wi-Fi tag when the re-tag answers unknown", () => {
+    expect(keptYelpTag({ value: "unknown", entry, yelpFreeWifi: true }))
+      .toEqual({ value: "moderate", confidence: 0.55 });
+  });
+
+  it("doesn't keep it once the flag is off, and never overrides a real answer", () => {
+    expect(keptYelpTag({ value: "unknown", entry, yelpFreeWifi: false })).toBeNull();
+    expect(keptYelpTag({ value: "slow", entry, yelpFreeWifi: true })).toBeNull();
+    expect(keptYelpTag({ value: "unknown", entry: { source: "text" }, yelpFreeWifi: true })).toBeNull();
   });
 });
 
