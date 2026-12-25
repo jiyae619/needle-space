@@ -588,6 +588,13 @@ export function reviewRefreshTargets(cafes, now, { usedThisMonth, limit = REVIEW
 }
 
 /**
+ * Does this error mean Google no longer knows the Place ID? A bad API key also
+ * answers 400, so a 400 only counts when the message is about the Place ID.
+ */
+export const isDeadPlaceId = (status, body = "") =>
+  status === 404 || (status === 400 && /place ?id/i.test(body));
+
+/**
  * Did a re-read bring anything the tagger could use: a review we didn't have,
  * or a rewritten Google summary, that says something about working there?
  */

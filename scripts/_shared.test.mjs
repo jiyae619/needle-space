@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   computeMergedScore as scriptScore,
+  isDeadPlaceId,
   mergeVal,
   embedText,
   mergedValues,
@@ -765,6 +766,13 @@ describe("the daily Google refresh stays inside the free allowance", () => {
 });
 
 describe("the review refresh stays inside the free allowance", () => {
+  it("only treats an error as a dead listing when it is about the Place ID", () => {
+    expect(isDeadPlaceId(404)).toBe(true);
+    expect(isDeadPlaceId(400, "Not a valid Place ID: abc")).toBe(true);
+    expect(isDeadPlaceId(400, "API key not valid")).toBe(false);
+    expect(isDeadPlaceId(403, "place id")).toBe(false);
+  });
+
   const DAY = 24 * 60 * 60 * 1000;
   const now = new Date("2026-12-25T09:00:00Z");
   const at = (days) => new Date(now - days * DAY).toISOString();

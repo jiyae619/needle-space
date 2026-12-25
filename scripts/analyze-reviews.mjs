@@ -41,7 +41,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { env } from "./_env.mjs";
-import { unknownCount, billingMonthStart, reviewRefreshTargets, reviewsChanged, reviewsFetchedAt, REVIEW_CALLS_PER_MONTH } from "./_shared.mjs";
+import { unknownCount, billingMonthStart, reviewRefreshTargets, reviewsChanged, reviewsFetchedAt, isDeadPlaceId, REVIEW_CALLS_PER_MONTH } from "./_shared.mjs";
 
 // ---------------------------------------------------------------------------
 // Clients
@@ -383,8 +383,9 @@ async function fetchGoogleData(placeId) {
   });
   if (!res.ok) {
     // Was silent: a rejected key looked exactly like "no reviews found".
-    console.warn(`    ⚠️  Places API (New) returned HTTP ${res.status}: ${(await res.text().catch(() => "")).slice(0, 160)}`);
-    return { failed: res.status };
+    const body = await res.text().catch(() => "");
+    console.warn(`    ⚠️  Places API (New) returned HTTP ${res.status}: ${body.slice(0, 160)}`);
+    return { failed: res.status, gone: isDeadPlaceId(res.status, body) };
   }
   const data = await res.json();
 
@@ -646,14 +647,15 @@ async function main() {
 
     const answered = !googleResult.failed;
     if (googleResult.failed === 429) { console.log("⛔ Google rate limit — stopping; the rest wait for the next run."); break; }
+    // A Place ID Google no longer knows is marked, so it isn't asked about
+    // again for a month (by --new-only or --refresh).
+    const gone = !!googleResult.gone;
+    if (gone && !DRY_RUN) {
+      await supabase.from("cafes").update({ reviews_refreshed_at: new Date().toISOString() }).eq("id", cafe.id);
+    }
     // A refresh that Google didn't answer stores nothing, so the next run still
-    // sees any new review as new. A Place ID Google no longer knows is marked,
-    // so it doesn't stay first in line.
+    // sees any new review as new.
     if (REFRESH && !answered) {
-      const gone = [400, 404].includes(googleResult.failed);
-      if (gone && !DRY_RUN) {
-        await supabase.from("cafes").update({ reviews_refreshed_at: new Date().toISOString() }).eq("id", cafe.id);
-      }
       console.log(`    → Google returned ${googleResult.failed}${gone ? " (Place ID no longer valid)" : ""}\n`);
       if (!gone) failed++;
       continue;
