@@ -454,6 +454,57 @@ export function resultsAboutCafe(results, cafe, chains = new Set()) {
     .filter(r => r.snippet);
 }
 
+// ---------------------------------------------------------------------------
+// Yelp "Free Wifi" search listings: which cafes do they actually list?
+// An entry is a business name, then "4.6 (87 reviews)", then its area:
+// "Santo Coffee4.7 (232 reviews)Mio Apartments, Roosevelt$$Open…". The old
+// rule flagged a cafe when any one word of its name sat anywhere near a review
+// count, so "pike", "capitol" or "coffee" matched other businesses.
+// ---------------------------------------------------------------------------
+
+/** [{ name, area }] for each entry on a listing page; entries shown without a name are skipped. */
+export function yelpListings(content) {
+  const src = String(content ?? "");
+  const out = [];
+  for (const m of src.matchAll(/(?:[1-5]\.\d)?[ \t]*\([ \t]*\d[\d.,]*k?[ \t]*reviews?[ \t]*\)/gi)) {
+    const lines = src.slice(0, m.index).split("\n");
+    let line = lines.pop();
+    // Some pages put the name on its own line above the rating.
+    if (!line.trim()) line = lines.reverse().find(l => l.trim()) ?? "";
+    const name = line.replace(/^\s*(?:[-*]\s+)?(?:#+\s*)?(?:\d+\.(?:\s+|$))?/, "").replace(/\.\s*$/, "").trim();
+    if (!name) continue;
+    const area = src.slice(m.index + m[0].length).trimStart().split(/\$|\n|Open |Closed|Temporarily/)[0];
+    out.push({ name, area: area.trim() });
+  }
+  return out;
+}
+
+// What identifies a business name: its brand words, without a branch suffix
+// ("Fonté Coffee - Bellevue Place"), or the whole name when all of it is generic.
+function yelpKey(name) {
+  const main = String(name ?? "").replace(/’/g, "'").split(/\s+[-–|/@]\s+|\s+\(/)[0];
+  return brandPhrase(main) || plain(main).split(/[^a-z0-9]+/).filter(Boolean).join(" ");
+}
+
+/**
+ * Does one of these listing pages list this cafe? The listed business's name
+ * must be this cafe's whole brand, and for a chain the entry's area must be
+ * the branch's neighborhood.
+ */
+export function yelpListsCafe(pages, cafe, chains = new Set()) {
+  let key = yelpKey(cafe?.name);
+  if (!key) return false;
+  // "Caffe Umbria Olive Way" is a branch of the chain "umbria".
+  const brand = [...chains].find(b => key === b || key.startsWith(`${b} `));
+  if (brand) key = brand;
+  const hood = plain(cafe.neighborhood).replace(/ seattle$/, "");
+  return (pages ?? []).some(page => yelpListings(page).some(e => {
+    const listed = yelpKey(e.name);
+    if (listed !== key && !(brand && listed.startsWith(`${brand} `))) return false;
+    return !brand || (!!hood && plain(e.area).includes(hood));
+  }));
+}
+
 // What a quote must say, per attribute, to count as an explicit mention.
 export const CATEGORY_WORDS = {
   wifi_quality:         /\b(wi-?fi|wifi|internet|wireless|bandwidth|connection)\b/i,
@@ -486,6 +537,28 @@ export function keepBackedTag({ value, quotes, prior, priorQuotes }) {
   if (value !== "unknown" && quotes.length) return { value, quotes, keptPrior: false };
   if (prior && prior !== "unknown" && priorQuotes.length) return { value: prior, quotes: priorQuotes, keptPrior: true };
   return { value: "unknown", quotes: [], keptPrior: false };
+}
+
+/**
+ * The yelp_free_wifi flag to store after a search. One 10-result search that
+ * doesn't turn up the listing says nothing about the cafe: in the pipeline
+ * logs a "listed" answer was more often followed by "not listed" than by
+ * "listed" again (Dec 2026: 62 cafes kept a Yelp Wi-Fi tag with the flag off).
+ * So a miss never turns the flag off.
+ */
+export function yelpFlag(stored, found) {
+  return stored === true || found === true;
+}
+
+/**
+ * A Wi-Fi tag resting on Yelp's free-WiFi category has no quote, so
+ * keepBackedTag can't protect it. It stays when a re-tag answers "unknown"
+ * (nothing new about Wi-Fi) and the cafe is still flagged. Returns the value
+ * and confidence to store, or null when the rule doesn't apply.
+ */
+export function keptYelpTag({ value, entry, yelpFreeWifi }) {
+  if (value !== "unknown" || entry?.source !== "yelp" || yelpFreeWifi !== true) return null;
+  return { value: "moderate", confidence: entry.confidence ?? 0.55 };
 }
 
 /**

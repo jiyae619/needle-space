@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeMergedScore as scriptScore, mergeVal, embedText, mergedValues, groundQuotes, researchFingerprint, createRunTrace, GEMINI_PRICE_PER_M, embedTextV2, describeCafe, cityOf, scoreRanking, summarize, taggingReason, seenEvidence, touchedAttributes, reviewSummaryBlock, summaryHasWorkSignal, unknownCount, tagQuality, qualityRegressions, tagAccuracy, accuracyRegressions, tagSnapshot, rowFromSnapshot, neighborhoodFor, isNotACafe, nameKey, brandPhrase, mentionsCafe, chainBrands, resultsAboutCafe, explicitQuotes, keepBackedTag, withLostTags, websiteSentences, attributedQuotes, websiteToStore, applyMood, moodWords, moodSentence, moodPhotoBudget, billingMonthStart, isCafeType, splitCircle, refreshTargets, REFRESH_PER_DAY } from "./_shared.mjs";
+import { computeMergedScore as scriptScore, mergeVal, embedText, mergedValues, groundQuotes, researchFingerprint, createRunTrace, GEMINI_PRICE_PER_M, embedTextV2, describeCafe, cityOf, scoreRanking, summarize, taggingReason, seenEvidence, touchedAttributes, reviewSummaryBlock, summaryHasWorkSignal, unknownCount, tagQuality, qualityRegressions, tagAccuracy, accuracyRegressions, tagSnapshot, rowFromSnapshot, neighborhoodFor, isNotACafe, nameKey, brandPhrase, mentionsCafe, chainBrands, resultsAboutCafe, explicitQuotes, keepBackedTag, withLostTags, websiteSentences, attributedQuotes, websiteToStore, keptYelpTag, yelpFlag, yelpListings, yelpListsCafe, applyMood, moodWords, moodSentence, moodPhotoBudget, billingMonthStart, isCafeType, splitCircle, refreshTargets, REFRESH_PER_DAY } from "./_shared.mjs";
 import { computeMergedScore as appScore } from "../src/lib/score";
 import { mergeTag } from "../src/lib/merge-tags";
 
@@ -443,6 +443,51 @@ describe("evidence has to be about this cafe", () => {
   });
 });
 
+describe("a Yelp free-Wifi listing only counts for the business it lists", () => {
+  const page = (...entries) => [entries.join("\n   more\n")];
+  const pikeMarket = "- 4.5 (2.6k reviews)Pike Place Market, Downtown$$Open until 5:00 PM";
+  const vita = "Caffe Vita.3.8 (206 reviews)Queen Anne$Open until 6:00 PM";
+
+  it("reads the name and area of each entry, in either layout", () => {
+    expect(yelpListings(`- ### 2.\nBellden Cafe4.3 (691 reviews)Main Street Flats$$Open`))
+      .toEqual([{ name: "Bellden Cafe", area: "Main Street Flats" }]);
+    expect(yelpListings(`* ### 3. River Trail Roasters\n4.0 (215 reviews)\n\nRedmond$$Closed`))
+      .toEqual([{ name: "River Trail Roasters", area: "Redmond" }]);
+    // an entry shown without a name can't vouch for anyone
+    expect(yelpListings(`${pikeMarket}\n- ### 4.\n4.1 (9 reviews)Fremont$`)).toEqual([]);
+  });
+
+  it("ignores a shared word: area, 'coffee', or a nearby review quote", () => {
+    const biscuit = { name: "Biscuit Bitch Pike Place", neighborhood: "Downtown Seattle" };
+    expect(yelpListsCafe(page(pikeMarket), biscuit)).toBe(false);
+    expect(yelpListsCafe(page(vita), { name: "Caffè Zingaro", neighborhood: "Queen Anne" })).toBe(false);
+    expect(yelpListsCafe(page("Great bakery items.\"\n- 3.8 (445 reviews)Wallingford$$"),
+      { name: "Irwin's Neighborhood Bakery and Cafe", neighborhood: "Wallingford" })).toBe(false);
+    expect(yelpListsCafe(page("Fresh Flours4.3 (206 reviews)Beacon Hill$$"),
+      { name: "The Flour Box", neighborhood: "Columbia City" })).toBe(false);
+  });
+
+  it("needs the whole brand, not part of a longer or shorter one", () => {
+    const listed = page("Brown Sugar Bakery4.3 (4 reviews)Ballard$");
+    expect(yelpListsCafe(listed, { name: "Sugar Bakery", neighborhood: "Ballard" })).toBe(false);
+    expect(yelpListsCafe(page("Cafe An'Clair4.6 (189 reviews)South Lake Union$$"),
+      { name: "Cafe An’Clair - 9th & Thomas", neighborhood: "South Lake Union" })).toBe(true);
+    // all-generic names are compared whole
+    expect(yelpListsCafe(page("Fremont Coffee Company3.9 (494 reviews)Fremont$$"),
+      { name: "Fremont Coffee Company", neighborhood: "Fremont" })).toBe(true);
+  });
+
+  it("needs the branch's area for a chain", () => {
+    const chains = new Set(["vita", "umbria"]);
+    expect(yelpListsCafe(page(vita), { name: "Caffe Vita", neighborhood: "Queen Anne" }, chains)).toBe(true);
+    expect(yelpListsCafe(page(vita), { name: "Caffe Vita", neighborhood: "Bellevue" }, chains)).toBe(false);
+    const westlake = page("Caffe Umbria4.3 (74 reviews)Westlake$$");
+    expect(yelpListsCafe(westlake, { name: "Caffe Umbria Olive Way", neighborhood: "Downtown Seattle" }, chains)).toBe(false);
+    expect(yelpListsCafe(page("Caffe Umbria4.3 (74 reviews)Downtown$$"),
+      { name: "Caffe Umbria Olive Way", neighborhood: "Downtown Seattle" }, chains)).toBe(true);
+  });
+});
+
 describe("a tag needs a quote that names its category", () => {
   it("keeps 'fast wifi' for Wi-Fi but not a vibe line", () => {
     expect(explicitQuotes({
@@ -489,6 +534,34 @@ describe("a re-tag never erases a tag its sources still back", () => {
   it("never stores quotes with an unknown", () => {
     expect(keepBackedTag({ value: "unknown", quotes: ["stray"], prior: null, priorQuotes: [] }))
       .toEqual({ value: "unknown", quotes: [], keptPrior: false });
+  });
+});
+
+describe("Yelp free-WiFi survives a search or a re-tag that finds nothing", () => {
+  const entry = { source: "yelp", confidence: 0.55, evidence: [] };
+
+  it("a later search that misses the listing leaves the flag on", () => {
+    expect(yelpFlag(true, false)).toBe(true);
+  });
+
+  it("turns the flag on when the listing is found, and stays off until then", () => {
+    expect(yelpFlag(false, true)).toBe(true);
+    expect(yelpFlag(null, false)).toBe(false);
+  });
+
+  it("a missed search doesn't look like new evidence, so it earns no re-tag", () => {
+    expect(researchFingerprint([], yelpFlag(true, false))).toBe(researchFingerprint([], true));
+  });
+
+  it("keeps a Yelp-backed Wi-Fi tag when the re-tag answers unknown", () => {
+    expect(keptYelpTag({ value: "unknown", entry, yelpFreeWifi: true }))
+      .toEqual({ value: "moderate", confidence: 0.55 });
+  });
+
+  it("doesn't keep it once the flag is off, and never overrides a real answer", () => {
+    expect(keptYelpTag({ value: "unknown", entry, yelpFreeWifi: false })).toBeNull();
+    expect(keptYelpTag({ value: "slow", entry, yelpFreeWifi: true })).toBeNull();
+    expect(keptYelpTag({ value: "unknown", entry: { source: "text" }, yelpFreeWifi: true })).toBeNull();
   });
 });
 
