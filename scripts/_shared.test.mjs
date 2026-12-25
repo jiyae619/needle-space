@@ -1,5 +1,57 @@
 import { describe, it, expect } from "vitest";
-import { computeMergedScore as scriptScore, mergeVal, embedText, mergedValues, groundQuotes, researchFingerprint, createRunTrace, GEMINI_PRICE_PER_M, embedTextV2, describeCafe, cityOf, scoreRanking, summarize, taggingReason, seenEvidence, touchedAttributes, reviewSummaryBlock, summaryHasWorkSignal, unknownCount, tagQuality, qualityRegressions, tagAccuracy, accuracyRegressions, tagSnapshot, rowFromSnapshot, neighborhoodFor, isNotACafe, nameKey, brandPhrase, mentionsCafe, chainBrands, resultsAboutCafe, explicitQuotes, keepBackedTag, withLostTags, websiteSentences, attributedQuotes, websiteToStore, applyMood, moodWords, moodSentence, moodPhotoBudget, billingMonthStart, isCafeType, splitCircle, refreshTargets, REFRESH_PER_DAY } from "./_shared.mjs";
+import {
+  computeMergedScore as scriptScore,
+  mergeVal,
+  embedText,
+  mergedValues,
+  groundQuotes,
+  researchFingerprint,
+  createRunTrace,
+  GEMINI_PRICE_PER_M,
+  embedTextV2,
+  describeCafe,
+  cityOf,
+  scoreRanking,
+  summarize,
+  taggingReason,
+  seenEvidence,
+  touchedAttributes,
+  reviewSummaryBlock,
+  summaryHasWorkSignal,
+  unknownCount,
+  tagQuality,
+  qualityRegressions,
+  tagAccuracy,
+  accuracyRegressions,
+  tagSnapshot,
+  rowFromSnapshot,
+  neighborhoodFor,
+  isNotACafe,
+  nameKey,
+  brandPhrase,
+  mentionsCafe,
+  chainBrands,
+  resultsAboutCafe,
+  explicitQuotes,
+  keepBackedTag,
+  withLostTags,
+  websiteSentences,
+  attributedQuotes,
+  websiteToStore,
+  applyMood,
+  moodWords,
+  moodSentence,
+  moodPhotoBudget,
+  billingMonthStart,
+  isCafeType,
+  splitCircle,
+  refreshTargets,
+  REFRESH_PER_DAY,
+  reviewRefreshTargets,
+  reviewsChanged,
+  REVIEW_CALLS_PER_MONTH,
+  REVIEW_REFRESH_PER_DAY,
+} from "./_shared.mjs";
 import { computeMergedScore as appScore } from "../src/lib/score";
 import { mergeTag } from "../src/lib/merge-tags";
 
@@ -709,5 +761,57 @@ describe("the daily Google refresh stays inside the free allowance", () => {
     expect(calls).toBeLessThanOrEqual(1000);
     // ...and every cafe still got its refresh, just spread over the month.
     expect(cafes.every((c) => c.business_status_checked_at.startsWith("2026-12"))).toBe(true);
+  });
+});
+
+describe("the review refresh stays inside the free allowance", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const now = new Date("2026-12-25T09:00:00Z");
+  const at = (days) => new Date(now - days * DAY).toISOString();
+
+  it("takes the longest-unread cafes first, counting either kind of read", () => {
+    const cafes = [
+      { id: "new", reviews_checked_at: at(3) },
+      { id: "may", reviews_checked_at: at(200) },
+      { id: "refreshed", reviews_checked_at: at(200), reviews_refreshed_at: at(5) },
+      { id: "july", reviews_checked_at: at(150) },
+      { id: "never" },
+    ];
+    expect(reviewRefreshTargets(cafes, now, { usedThisMonth: 0 }).map((c) => c.id)).toEqual(["never", "may", "july"]);
+  });
+
+  it("stops at the daily cap, and at what is left of the month's budget", () => {
+    const cafes = Array.from({ length: 100 }, (_, id) => ({ id }));
+    const n = (opts) => reviewRefreshTargets(cafes, now, opts).length;
+    expect(n({ usedThisMonth: 0 })).toBe(REVIEW_REFRESH_PER_DAY);
+    expect(n({ usedThisMonth: 0, limit: 500 })).toBe(REVIEW_REFRESH_PER_DAY);
+    expect(n({ usedThisMonth: REVIEW_CALLS_PER_MONTH - 3 })).toBe(3);
+    expect(n({ usedThisMonth: REVIEW_CALLS_PER_MONTH + 40 })).toBe(0);
+    // Both Google allowances this spends from are 1,000 a month.
+    expect(REVIEW_CALLS_PER_MONTH).toBeLessThan(1000);
+    expect(REVIEW_REFRESH_PER_DAY * 31).toBeLessThan(REVIEW_CALLS_PER_MONTH);
+  });
+
+  it("gets round the whole catalog about once a month", () => {
+    const cafes = Array.from({ length: 540 }, (_, id) => ({ id }));
+    for (let d = 0; d < 27; d++) {
+      const day = new Date(now.getTime() + d * DAY);
+      for (const c of reviewRefreshTargets(cafes, day, { usedThisMonth: 0 })) c.reviews_refreshed_at = day.toISOString();
+    }
+    expect(cafes.every((c) => c.reviews_refreshed_at)).toBe(true);
+  });
+
+  it("queues re-tagging only when something about working there changed", () => {
+    const base = { storedTexts: ["Great latte."], freshTexts: ["Great  latte."], oldSummary: "Loved for pastries.", newSummary: "Loved for pastries." };
+    expect(reviewsChanged(base)).toBe(false);
+    expect(reviewsChanged({ ...base, freshTexts: ["Best croissant in town."] })).toBe(false);
+    expect(reviewsChanged({ ...base, freshTexts: ["The wifi is fast and there are outlets."] })).toBe(true);
+    expect(reviewsChanged({ ...base, newSummary: "People bring a laptop and study here." })).toBe(true);
+    expect(reviewsChanged({ ...base, newSummary: "" })).toBe(false);
+
+    const tagged = { llm_tagged_at: at(10), reviews_checked_at: at(200) };
+    expect(taggingReason(tagged)).toBe(null);
+    expect(taggingReason({ ...tagged, reviews_changed_at: at(1) })).toBe("new_reviews");
+    expect(taggingReason({ ...tagged, reviews_changed_at: at(30) })).toBe(null);
   });
 });

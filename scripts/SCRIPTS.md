@@ -67,6 +67,10 @@ node scripts/analyze-reviews.mjs --dry-run --cafe "Caffe Vita"
 node scripts/analyze-reviews.mjs
 ```
 
+Reviews no longer need a manual monthly run: the daily workflow refreshes the 20
+cafes read longest ago (`analyze-reviews.mjs --refresh`), so each comes round about
+once a month. Every mode shares one cap of 900 Google calls a month.
+
 ---
 
 ## Reading `discover-keywords.mjs` Output

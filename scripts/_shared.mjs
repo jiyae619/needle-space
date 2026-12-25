@@ -566,6 +566,38 @@ export function summaryHasWorkSignal(summary) {
   return WORK_SIGNAL.test(summary ?? "");
 }
 
+// Stored Google reviews are re-read oldest first. All of analyze-reviews.mjs
+// shares one monthly budget, one row per call in google_review_calls. A call
+// bills "Place Details Enterprise + Atmosphere" (1,000 free a month) and, for
+// the newest reviews, legacy "Atmosphere Data" (also 1,000 free). The 100
+// spare covers dry runs and manual scripts, which record nothing.
+export const REVIEW_CALLS_PER_MONTH = 900;
+export const REVIEW_REFRESH_PER_DAY = 20;   // 620 in a 31-day month
+
+/** When Google was last asked about this cafe's reviews (0 = never). */
+export const reviewsFetchedAt = (c) =>
+  Math.max(0, ...[c.reviews_checked_at, c.reviews_refreshed_at].filter(Boolean).map(d => new Date(d).getTime()));
+
+/** Cafes whose reviews are due a re-read today, oldest first, within both caps. */
+export function reviewRefreshTargets(cafes, now, { usedThisMonth, limit = REVIEW_REFRESH_PER_DAY }) {
+  const room = Math.max(0, Math.min(limit, REVIEW_REFRESH_PER_DAY, REVIEW_CALLS_PER_MONTH - usedThisMonth));
+  return cafes
+    .filter(c => now - reviewsFetchedAt(c) >= REFRESH_AFTER_MS)
+    .sort((a, b) => reviewsFetchedAt(a) - reviewsFetchedAt(b))
+    .slice(0, room);
+}
+
+/**
+ * Did a re-read bring anything the tagger could use: a review we didn't have,
+ * or a rewritten Google summary, that says something about working there?
+ */
+export function reviewsChanged({ storedTexts, freshTexts, oldSummary, newSummary }) {
+  const norm = (t) => (t ?? "").replace(/\s+/g, " ").trim();
+  const have = new Set(storedTexts.map(norm));
+  if (freshTexts.some(t => !have.has(norm(t)) && summaryHasWorkSignal(t))) return true;
+  return !!newSummary && norm(newSummary) !== norm(oldSummary) && summaryHasWorkSignal(newSummary);
+}
+
 /** How many of the five merged tags are still "unknown" (0–5). */
 export function unknownCount(cafe) {
   return Object.values(mergedValues(cafe)).filter(v => !v || v === "unknown").length;
@@ -810,12 +842,14 @@ export function rowFromSnapshot(snap) {
  * Why a cafe needs tagging, or null when its tag is current:
  *   "untagged"      never tagged
  *   "new_research"  web research found evidence after the last tag
- *   "new_reviews"   reviews or Google's review summary were fetched after the
- *                   last tag, and the summary says something about working there
+ *   "new_reviews"   a re-read found changed reviews after the last tag, or
+ *                   reviews were first fetched after it and Google's summary
+ *                   says something about working there
  */
 export function taggingReason(c) {
   if (!c.llm_tagged_at) return "untagged";
   if (after(c.web_research_at, c.llm_tagged_at) && hasWebEvidence(c)) return "new_research";
+  if (after(c.reviews_changed_at, c.llm_tagged_at)) return "new_reviews";
   if (after(c.reviews_checked_at, c.llm_tagged_at) && summaryHasWorkSignal(c.google_review_summary)) return "new_reviews";
   return null;
 }
