@@ -15,7 +15,7 @@
  *     - Wifi is NOT inferable from a photo, so we skip it.
  *
  * Cost (~$0.001/cafe = ~$0.25 for all 252):
- *   - One Gemini 2.5 Flash vision call per cafe (free tier covers this).
+ *   - One Gemini 3.5 Flash-Lite vision call per cafe (free tier covers this).
  *   - No Google Places API calls — uses the cached photo_url.
  *
  * Usage:
@@ -44,7 +44,7 @@ import { env } from "./_env.mjs";
 // ---------------------------------------------------------------------------
 const supabase    = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
 const gemini      = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
-const MODEL       = "gemini-2.5-flash";
+const MODEL       = "gemini-3.5-flash-lite";
 const CONF_FLOOR  = 0.7;
 
 // ---------------------------------------------------------------------------

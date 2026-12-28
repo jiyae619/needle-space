@@ -986,7 +986,7 @@ export function reviewSummaryBlock(summary) {
 // night can be diagnosed from the file (the workflow uploads it).
 // ---------------------------------------------------------------------------
 
-// Gemini 2.5 Flash paid-tier list prices, USD per million tokens. Thinking
+// Gemini 3.5 Flash-Lite paid-tier list prices, USD per million tokens. Thinking
 // tokens bill as output. The free tier costs nothing; this is what the same
 // run would cost on a paid key. Update if Google's pricing changes.
 export const GEMINI_PRICE_PER_M = { input: 0.30, output: 2.50 };

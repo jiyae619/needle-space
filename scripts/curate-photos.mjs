@@ -47,7 +47,7 @@ const gemini      = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
 const GOOGLE_KEY  = env.GOOGLE_PLACES_SERVER_KEY;
 if (!GOOGLE_KEY) { console.error("GOOGLE_PLACES_SERVER_KEY is not set (environment or .env.local)."); process.exit(1); }
 const BUCKET      = "cafe-photos";
-const VISION_MODEL = "gemini-2.5-flash";
+const VISION_MODEL = "gemini-3.5-flash-lite";
 const MAX_PHOTOS  = 3;        // candidates per cafe (each download counts against the 1,000 free)
 const PHOTO_PX    = 600;      // height; high enough for both vision + display
 

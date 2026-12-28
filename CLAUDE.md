@@ -17,7 +17,7 @@ Live at https://needle-space.netlify.app. About 470 cafes in the catalog.
 - **Auth:** Optional Google sign-in for visitors (Supabase Auth), only to keep saved cafes across devices; everything else works signed out. `/admin` and `/api/admin/*` use HTTP Basic auth with `ADMIN_PASSWORD`, plus `ADMIN_USERNAME` when set (any username otherwise); 404 when the password is unset outside dev.
 - **Maps:** Google Maps JavaScript API (browser key)
 - **Cafe Data:** Google Places API, pulled only by pipeline scripts, never on user requests
-- **AI:** Voyage-3 embeddings (search), Gemini 2.5 Flash (tagging + vision), LangGraph.js (tagging graph)
+- **AI:** Voyage-3 embeddings (search), Gemini 3.5 Flash-Lite (tagging + vision), LangGraph.js (tagging graph)
 - **Styling:** Tailwind CSS
 - **Hosting:** Netlify. Three stages:
   - every PR into `main` gets a Deploy Preview (`deploy-preview-<n>--needle-space.netlify.app`);
@@ -70,7 +70,7 @@ Live at https://needle-space.netlify.app. About 470 cafes in the catalog.
   - `analyze-reviews.mjs --refresh` (a workflow step) re-reads the 20 cafes whose reviews are oldest, so each comes round about monthly. A changed review or summary that mentions working there sets `reviews_changed_at`, which queues re-tagging. All its modes share 900 Google calls a month (`REVIEW_CALLS_PER_MONTH`, counted in `google_review_calls`).
   - `analyze-reviews-llm.mjs` tags; it does not embed. It reads reviews in a fixed order plus `google_review_summary`, selects cafes with `taggingReason()` in `scripts/_shared.mjs` (never tagged, or evidence newer than the tag), handles at most 100 a run for the Gemini free tier, and stops after 3 consecutive API failures.
   - `analyze-reviews.mjs --summaries-only` (manual; the refresh now does this daily) fills in Google's review summary for cafes without one that still have an unknown tag, most unknowns first, 100 a run. A new summary queues the cafe for re-tagging only if it mentions something about working there.
-  - To save Gemini calls, the quote step only asks about attributes whose value changed (or whose old quote no longer checks out), skips the call when nothing changed, and runs without "thinking".
+  - To save Gemini calls, the quote step only asks about attributes whose value changed (or whose old quote no longer checks out), skips the call when nothing changed, and uses the model's default "minimal" thinking.
   - `finalize-cafes.mjs` merges, scores and embeds once, 10 cafes per Voyage request (free tier: 3 requests and 10K tokens a minute), waits out 429s, and exits non-zero if any cafe fails.
   - `research-cafes.mjs` only re-tags a cafe when its evidence fingerprint changed.
 - Evals: `evaluate-accuracy.mjs` (vs human labels; gates at 20+ labels), `evaluate-retrieval.mjs` (golden queries), `evaluate-tagging.mjs` (LLM vs keyword baseline, historical).
