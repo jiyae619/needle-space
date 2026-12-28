@@ -20,9 +20,14 @@
  *                                                             that have none yet and still have unknown tags,
  *                                                             most unknowns first, 100 a run (--limit N;
  *                                                             --include-complete for cafes with no unknowns)
+ *   node scripts/analyze-reviews.mjs --refresh             ← re-read the cafes whose reviews are oldest
+ *                                                             (20 a day at most; queues re-tagging only
+ *                                                             when something about working there changed)
  *   node scripts/analyze-reviews.mjs --dry-run              ← preview only, no writes
  *   node scripts/analyze-reviews.mjs --cafe "Victrola"      ← test one cafe by name
  *   node scripts/analyze-reviews.mjs --dry-run --cafe "Elm" ← test + preview
+ *
+ * Every mode shares one monthly cap on Google calls (REVIEW_CALLS_PER_MONTH).
  *
  * Review loop workflow:
  *   1. node scripts/analyze-reviews.mjs --dry-run --cafe "Cafe Name"
@@ -36,7 +41,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { env } from "./_env.mjs";
-import { unknownCount } from "./_shared.mjs";
+import { unknownCount, billingMonthStart, reviewRefreshTargets, reviewsChanged, reviewsFetchedAt, isDeadPlaceId, REVIEW_CALLS_PER_MONTH } from "./_shared.mjs";
 
 // ---------------------------------------------------------------------------
 // Clients
@@ -50,10 +55,12 @@ const supabase   = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVI
 // ---------------------------------------------------------------------------
 const DRY_RUN    = process.argv.includes("--dry-run");
 const NEW_ONLY   = process.argv.includes("--new-only");
+const REFRESH    = process.argv.includes("--refresh");
 const SUMMARIES_ONLY = process.argv.includes("--summaries-only");
 const INCLUDE_COMPLETE = process.argv.includes("--include-complete");
 const limitFlag = process.argv.indexOf("--limit");
-const SUMMARY_LIMIT = limitFlag !== -1 ? parseInt(process.argv[limitFlag + 1], 10) : 100;
+const LIMIT = limitFlag !== -1 ? parseInt(process.argv[limitFlag + 1], 10) : null;
+const SUMMARY_LIMIT = LIMIT ?? 100;
 const cafeFlag   = process.argv.indexOf("--cafe");
 const FILTER_CAFE = cafeFlag !== -1 ? process.argv[cafeFlag + 1]?.toLowerCase() : null;
 
@@ -376,8 +383,9 @@ async function fetchGoogleData(placeId) {
   });
   if (!res.ok) {
     // Was silent: a rejected key looked exactly like "no reviews found".
-    console.warn(`    ⚠️  Places API (New) returned HTTP ${res.status}: ${(await res.text().catch(() => "")).slice(0, 160)}`);
-    return null;
+    const body = await res.text().catch(() => "");
+    console.warn(`    ⚠️  Places API (New) returned HTTP ${res.status}: ${body.slice(0, 160)}`);
+    return { failed: res.status, gone: isDeadPlaceId(res.status, body) };
   }
   const data = await res.json();
 
@@ -445,10 +453,12 @@ async function storeAndLoadReviews(googlePlaceId, relevantReviews, newestReviews
     ...newestReviews.map(r => ({ ...r, google_place_id: googlePlaceId, source_sort: "newest" })),
   ].filter(r => r.text && r.author_name && r.publish_time);
 
+  let saveFailed = false;
   if (toUpsert.length > 0 && !DRY_RUN) {
-    await supabase
+    const { error } = await supabase
       .from("cafe_reviews")
       .upsert(toUpsert, { onConflict: "google_place_id,author_name,publish_time" });
+    if (error) { console.warn(`    ⚠️  could not store reviews: ${error.message}`); saveFailed = true; }
   }
 
   // Load the full stored corpus
@@ -457,7 +467,7 @@ async function storeAndLoadReviews(googlePlaceId, relevantReviews, newestReviews
     .select("text, source_sort")
     .eq("google_place_id", googlePlaceId);
 
-  return stored || [];
+  return { stored: stored || [], saveFailed };
 }
 
 
@@ -501,6 +511,23 @@ function computeProductivityScore(wifi, outlets, noise, laptop, seating, googleR
 // recognizes, is stored as "" so it is not asked again; any other error
 // leaves it for the next run.
 // ---------------------------------------------------------------------------
+// The monthly cap counts one row per cafe asked about (by any mode).
+async function reviewCallsUsed() {
+  const { count, error } = await supabase.from("google_review_calls")
+    .select("id", { count: "exact", head: true })
+    .gte("called_at", billingMonthStart().toISOString());
+  // Without the count there is no cap, so don't call Google at all.
+  if (error) { console.error(`❌ Can't count this month's Google calls (is 20261225000000_review_refresh.sql applied?): ${error.message}`); process.exit(1); }
+  return count;
+}
+
+// Written before the call, so a crash can only over-count.
+async function recordReviewCall(googlePlaceId) {
+  if (DRY_RUN) return;
+  const { error } = await supabase.from("google_review_calls").insert({ google_place_id: googlePlaceId });
+  if (error) { console.error(`❌ Can't record a Google call: ${error.message}`); process.exit(1); }
+}
+
 async function fetchSummaries() {
   console.log("📝 Needle Space — Google review summaries");
   console.log(`   Mode: ${DRY_RUN ? "DRY RUN — no writes" : "LIVE — writing to Supabase"}\n`);
@@ -519,14 +546,16 @@ async function fetchSummaries() {
     .map(c => ({ ...c, unknowns: unknownCount(c) }))
     .filter(c => INCLUDE_COMPLETE || c.unknowns > 0)
     .sort((a, b) => b.unknowns - a.unknowns || (b.google_review_count ?? 0) - (a.google_review_count ?? 0));
-  const cafes = withGaps.slice(0, SUMMARY_LIMIT);
+  const left = Math.max(0, REVIEW_CALLS_PER_MONTH - await reviewCallsUsed());
+  const cafes = withGaps.slice(0, Math.min(SUMMARY_LIMIT, left));
   console.log(`📋 ${rows.length} cafe(s) without a stored summary; ${withGaps.length} still have unknown tags` +
-    `${INCLUDE_COMPLETE ? " (--include-complete: all)" : ""}. Fetching ${cafes.length} this run (limit ${SUMMARY_LIMIT}).`);
+    `${INCLUDE_COMPLETE ? " (--include-complete: all)" : ""}. Fetching ${cafes.length} this run (limit ${SUMMARY_LIMIT}, ${left} review calls left this month).`);
   if (!cafes.length) return;
 
   const counts = { saved: 0, none: 0, failed: 0 };
   for (const [i, cafe] of cafes.entries()) {
     if (i > 0) await new Promise(r => setTimeout(r, 200));
+    await recordReviewCall(cafe.google_place_id);
     const res = await fetch(`https://places.googleapis.com/v1/places/${cafe.google_place_id}`, {
       headers: { "X-Goog-Api-Key": GOOGLE_KEY, "X-Goog-FieldMask": "reviewSummary,editorialSummary" },
     });
@@ -564,20 +593,15 @@ async function main() {
   console.log(`   Sources: Places API v1 (relevant) + Legacy API (newest) + stored corpus`);
   console.log();
 
-  const baseCols = "id, name, address, google_place_id, lat, lng, google_rating";
-  const load = (cols) => {
-    let q = supabase.from("cafes").select(cols).eq("hidden", false).order("name");
+  const load = () => {
+    let q = supabase.from("cafes").select(
+      "id, name, address, google_place_id, lat, lng, google_rating, business_status, " +
+      "google_review_summary, reviews_checked_at, reviews_refreshed_at",
+    ).eq("hidden", false).order("name");
     if (FILTER_CAFE) q = q.ilike("name", `%${FILTER_CAFE}%`);
     return q;
   };
-  // reviews_checked_at comes from supabase/migrations/20260928010000_reviews_checked_marker.sql.
-  // Before that is applied, run as before (and say so) rather than fail.
-  let { data: loadedCafes, error } = await load(`${baseCols}, reviews_checked_at`);
-  const HAS_MARKER = !error;
-  if (!HAS_MARKER) {
-    console.warn("   ⚠️  cafes.reviews_checked_at missing — apply 20260928010000_reviews_checked_marker.sql. Checked cafes will be re-fetched.");
-    ({ data: loadedCafes, error } = await load(baseCols));
-  }
+  const { data: loadedCafes, error } = await load();
   if (error) { console.error("❌ Supabase error:", error.message); process.exit(1); }
   if (loadedCafes.length === 0) { console.log("No cafes found matching that filter."); return; }
 
@@ -589,50 +613,102 @@ async function main() {
     const withReviews = before - cafes.length;
     // Cafes Google had nothing usable for: wait 30 days before asking again.
     const RECHECK_MS = 30 * 24 * 60 * 60 * 1000;
-    const recent = (c) => c.reviews_checked_at && Date.now() - new Date(c.reviews_checked_at).getTime() < RECHECK_MS;
+    const recent = (c) => Date.now() - reviewsFetchedAt(c) < RECHECK_MS;
     const recentlyChecked = cafes.filter(recent).length;
     cafes = cafes.filter(c => !recent(c));
     console.log(`   --new-only: ${withReviews} cafes already have stored reviews, ${recentlyChecked} were checked in the last 30 days (both skipped, no Google calls), ${cafes.length} to fetch.`);
     if (cafes.length === 0) { console.log("\nNothing new to analyze. Done."); return; }
   }
 
+  const used = await reviewCallsUsed();
+  const left = Math.max(0, REVIEW_CALLS_PER_MONTH - used);
+  if (REFRESH) {
+    const open = cafes.filter(c => c.google_place_id && c.business_status !== "CLOSED_PERMANENTLY");
+    cafes = reviewRefreshTargets(open, Date.now(), { usedThisMonth: used, limit: LIMIT ?? undefined });
+  } else {
+    cafes = cafes.slice(0, Math.min(left, LIMIT ?? left));
+  }
+  console.log(`   Google review calls this month: ${used} of ${REVIEW_CALLS_PER_MONTH} used.`);
+  if (!cafes.length) { console.log("\nNothing to fetch (none due, or this month's budget is used up)."); return; }
+
   console.log(`📋 Analyzing ${cafes.length} cafe${cafes.length > 1 ? "s" : ""}...\n`);
 
-  let updated = 0, noSignals = 0, failed = 0;
+  let updated = 0, unchanged = 0, noSignals = 0, failed = 0;
 
   for (const cafe of cafes) {
     console.log(`━━━ ${cafe.name} (${cafe.address?.split(",")[0]})`);
 
     // Fetch from both APIs in parallel
+    await recordReviewCall(cafe.google_place_id);
     const [googleResult, newestReviews] = await Promise.all([
       fetchGoogleData(cafe.google_place_id),
       fetchNewestReviews(cafe.google_place_id),
     ]);
 
-    // Record the check only when Google actually answered, so a key or quota
-    // problem never makes a cafe look "done". Keep Google's summaries too:
-    // reviewSummary is Google's synthesis of ALL reviews, not just the 5 the
-    // API returns, and it feeds the search text (finalize-cafes.mjs). It used
-    // to be fetched and thrown away. An empty answer never erases a stored one.
-    if (googleResult && !DRY_RUN) {
-      const mark = {};
-      if (HAS_MARKER) mark.reviews_checked_at = new Date().toISOString();
-      if (googleResult.reviewSummary) mark.google_review_summary = googleResult.reviewSummary;
-      if (googleResult.editorialSummary) mark.google_editorial_summary = googleResult.editorialSummary;
-      if (Object.keys(mark).length) {
-        const { error: markErr } = await supabase.from("cafes").update(mark).eq("id", cafe.id);
-        if (markErr) console.warn(`    ⚠️  could not save review check / summaries: ${markErr.message}`);
-      }
+    const answered = !googleResult.failed;
+    if (googleResult.failed === 429) { console.log("⛔ Google rate limit — stopping; the rest wait for the next run."); break; }
+    // A Place ID Google no longer knows is marked, so it isn't asked about
+    // again for a month (by --new-only or --refresh).
+    const gone = !!googleResult.gone;
+    if (gone && !DRY_RUN) {
+      await supabase.from("cafes").update({ reviews_refreshed_at: new Date().toISOString() }).eq("id", cafe.id);
+    }
+    // A refresh that Google didn't answer stores nothing, so the next run still
+    // sees any new review as new.
+    if (REFRESH && !answered) {
+      console.log(`    → Google returned ${googleResult.failed}${gone ? " (Place ID no longer valid)" : ""}\n`);
+      if (!gone) failed++;
+      continue;
     }
 
-    const relevantReviews = googleResult?.rawReviews || [];
-    const summaryTexts = googleResult?.summaryTexts || [];
-    const structuredSignals = googleResult?.structuredSignals || [];
+    const relevantReviews = googleResult.rawReviews || [];
+    const summaryTexts = googleResult.summaryTexts || [];
+    const structuredSignals = googleResult.structuredSignals || [];
+
+    let storedTexts = [];
+    if (REFRESH) {
+      const { data, error: readErr } = await supabase.from("cafe_reviews")
+        .select("text").eq("google_place_id", cafe.google_place_id);
+      if (readErr) { console.warn(`    ⚠️  could not read stored reviews: ${readErr.message}\n`); failed++; continue; }
+      storedTexts = data.map(r => r.text);
+    }
 
     // Store new reviews and load the full corpus from Supabase
-    const storedReviews = await storeAndLoadReviews(
+    const { stored: storedReviews, saveFailed } = await storeAndLoadReviews(
       cafe.google_place_id, relevantReviews, newestReviews,
     );
+
+    const changed = REFRESH && reviewsChanged({
+      storedTexts,
+      freshTexts: [...relevantReviews, ...newestReviews].map(r => r.text).filter(Boolean),
+      oldSummary: cafe.google_review_summary,
+      newSummary: googleResult.reviewSummary,
+    });
+
+    // Record the check only when Google actually answered, so a key or quota
+    // problem never makes a cafe look "done". Keep Google's summaries:
+    // reviewSummary is its synthesis of ALL reviews, not just the 5 the API
+    // returns. An empty answer never erases a stored one. A refresh leaves
+    // reviews_checked_at alone: the tagger reads that as "new evidence", and
+    // reviews_changed_at says so only when it is true.
+    if (answered && !saveFailed && !DRY_RUN) {
+      const now = new Date().toISOString();
+      const mark = REFRESH ? { reviews_refreshed_at: now } : { reviews_checked_at: now };
+      if (changed) mark.reviews_changed_at = now;
+      if (googleResult.reviewSummary) mark.google_review_summary = googleResult.reviewSummary;
+      // "" = asked, Google has none, so --summaries-only doesn't ask again.
+      else if (REFRESH && cafe.google_review_summary == null) mark.google_review_summary = "";
+      if (googleResult.editorialSummary) mark.google_editorial_summary = googleResult.editorialSummary;
+      const { error: markErr } = await supabase.from("cafes").update(mark).eq("id", cafe.id);
+      if (markErr) console.warn(`    ⚠️  could not save review check / summaries: ${markErr.message}`);
+    }
+
+    // Unchanged reviews give the same keyword tags: leave the cafe as it is.
+    if (REFRESH && !changed) {
+      console.log("    → nothing new about working here\n");
+      unchanged++;
+      continue;
+    }
 
     // Count review sources for dry-run transparency
     const freshRelevantCount = relevantReviews.length;
@@ -693,7 +769,7 @@ async function main() {
                        noise !== "unknown" || laptop !== "unknown" ||
                        seating !== "unknown";
 
-    const googleRating = googleResult?.rating ?? cafe.google_rating;
+    const googleRating = googleResult.rating ?? cafe.google_rating;
     const score = computeProductivityScore(wifi, outlets, noise, laptop, seating, googleRating);
 
     console.log(`\n  ✅ Result:`);
@@ -748,7 +824,10 @@ async function main() {
   console.log(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
   console.log(`${action}:    ${updated} cafes`);
   console.log(`No signals: ${noSignals} cafes`);
+  if (REFRESH) console.log(`Unchanged:  ${unchanged} cafes`);
   if (failed > 0) console.log(`Failed:     ${failed} cafes`);
+  // Every request failing points at the key or the API setup, not at the cafes.
+  if (failed === cafes.length) process.exit(1);
 
   if (!DRY_RUN) {
     console.log(`
