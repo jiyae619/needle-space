@@ -12,7 +12,7 @@ Live at https://needle-space.netlify.app. About 470 cafes in the catalog.
 - When suggesting something, explain WHY briefly so Jiyae can make informed decisions
 
 ## Tech Stack
-- **Framework:** Next.js 16 (App Router). Middleware lives in `src/proxy.ts` (Next 16 naming).
+- **Framework:** Next.js 16 (App Router). Middleware lives in `src/proxy.ts` (Next 16 naming). Next 16 has breaking changes: before writing Next.js code, read the matching guide in `node_modules/next/dist/docs/`.
 - **Database:** Supabase (PostgreSQL + pgvector), Supabase Storage bucket `cafe-photos`
 - **Auth:** Optional Google sign-in for visitors (Supabase Auth), only to keep saved cafes across devices; everything else works signed out. `/admin` and `/api/admin/*` use HTTP Basic auth with `ADMIN_PASSWORD`, plus `ADMIN_USERNAME` when set (any username otherwise); 404 when the password is unset outside dev.
 - **Maps:** Google Maps JavaScript API (browser key)
@@ -99,6 +99,7 @@ Live at https://needle-space.netlify.app. About 470 cafes in the catalog.
 - Create Supabase clients lazily in API routes so `npm run build` works without secrets
 
 ## Key Commands
+- Vibe keywords (discover, analyze, extract, human review, apply): follow the steps in `AGENTS.md`, which Claude does not load by itself.
 - `npm run dev` — start local development server (falls back to sample data without Supabase env)
 - `npm run build` — build for production
 - `npm run preview` — build, then serve the finished site on :3000. Use this to check changes: it needs far less memory than `npm run dev` (this Mac has 8 GB). `npm run dev` caps Node at 1.5 GB so a runaway compile fails fast instead of filling swap.
