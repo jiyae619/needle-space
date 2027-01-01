@@ -26,7 +26,7 @@ ONLINE · every search · one embedding, no LLM
 
 OFFLINE · GitHub Actions, daily · all LLM work
   Places refresh ─→ web research ─→ LangGraph tagger ─→ vision gap-fill ─→ quality gate ─→ finalize
-  hours, status,    Reddit + Yelp    Gemini 2.5 Flash    Gemini on the     coverage +       merge tags, score,
+  hours, status,    Reddit + Yelp    Gemini 3.5 Lite     Gemini on the     coverage +       merge tags, score,
   photos (cached)   (only re-tags    tags + grounded     cafe's photo      accuracy vs      embed (Voyage-3,
                     on new evidence) quotes                                  a baseline       batched)
 
@@ -49,12 +49,12 @@ Each cafe runs through a [LangGraph.js](https://langchain-ai.github.io/langgraph
 
 A cafe is tagged when it is new, and re-tagged only when new evidence arrives: web research that found something, or a review summary that mentions working there. Re-reading unchanged evidence makes tags drift, so nothing else is re-read.
 
-Keeping it free: each run handles at most 100 cafes and stops early if the API keeps failing, to stay within Gemini's free daily limit. The quote step only runs for tags that changed, and without the model's extra “thinking” step. Review summaries are fetched only for cafes that still have unknown tags, 100 a run, well inside Google's free monthly allowance.
+Keeping it free: each run handles at most 100 cafes and stops early if the API keeps failing, to stay within Gemini's free daily limit. The quote step only runs for tags that changed, and with the model's “thinking” at its minimum. Review summaries are fetched only for cafes that still have unknown tags, 100 a run, well inside Google's free monthly allowance.
 
 ```
 fetchReviewCorpus ─(read failed)─→ stop, no LLM call
        ↓
-extractAttributes   Gemini 2.5 Flash, forced function call, temperature 0
+extractAttributes   Gemini 3.5 Flash-Lite, forced function call
        ↓
 validate            Zod enums; confidence below 0.5 becomes "unknown"
    ├─ invalid, retries left → retryNode → extractAttributes
@@ -131,7 +131,7 @@ What it showed:
 |---|---|
 | One search (cache miss) | ~$0.0000002 (one Voyage embedding) |
 | Re-embedding the whole catalog | ~105,000 tokens, under $0.01 |
-| LLM tagging | Gemini 2.5 Flash free tier, paced at about 13 s per cafe |
+| LLM tagging | Gemini 3.5 Flash-Lite free tier, paced at about 13 s per cafe |
 | Photo curation (one-time) | ~$13, mostly Google Places photo requests |
 
 The ongoing AI cost is under $1 a month at current traffic.
@@ -166,7 +166,7 @@ Tags and notes show on the site immediately. The score and search index catch up
 | App | Next.js 16 (App Router), React, TypeScript, Tailwind CSS | One codebase for pages and API routes |
 | Data | Supabase Postgres + pgvector, Supabase Storage for photos | No extra vector vendor; exact scan is fast at ~470 rows |
 | Embeddings | Voyage-3, 1024 dimensions | Strong retrieval at ~$0.06 per million tokens |
-| Tagging LLM | Gemini 2.5 Flash | Forced function calling for structured output; free tier covers the catalog |
+| Tagging LLM | Gemini 3.5 Flash-Lite | Forced function calling for structured output; free tier covers the catalog |
 | Orchestration | LangGraph.js | Retries and stop conditions as explicit graph edges |
 | Maps and places | Google Maps JavaScript API, Google Places API (pipeline only) | |
 | Pipeline and CI | GitHub Actions: daily data pipeline, weekly eval, lint + typecheck + tests on every PR | |

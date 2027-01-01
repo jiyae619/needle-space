@@ -6,7 +6,7 @@
  * stays untouched as ground truth for the eval (Day 6).
  *
  * Day 3 status: extractAttributes and extractEvidenceQuotes use real
- * Gemini 2.5 Flash calls via @google/genai with forced function calling
+ * Gemini 3.5 Flash-Lite calls via @google/genai with forced function calling
  * (toolConfig.mode = ANY). Free tier (10 RPM, 250K TPM) is plenty for the
  * 500-cafe backfill if paced. Pass --mock to skip Gemini and use Day-2
  * hardcoded JSON for offline graph debugging.
@@ -128,9 +128,9 @@ import { resolve } from "path";
 // ---------------------------------------------------------------------------
 const supabase = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
 const gemini   = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
-// Gemini 2.5 Flash: GA, supports forced function calling, free tier ~10 RPM /
+// Gemini 3.5 Flash-Lite: GA, supports forced function calling, free tier ~10 RPM /
 // 250K TPM. Strong-enough reasoning for structured tagging at zero direct cost.
-const GEMINI_MODEL = "gemini-2.5-flash";
+const GEMINI_MODEL = "gemini-3.5-flash-lite";
 const trace = createRunTrace({ script: "analyze-reviews-llm", model: GEMINI_MODEL });
 
 // ---------------------------------------------------------------------------
@@ -408,7 +408,7 @@ function buildRedditProseBlock(cafe) {
   return lines.length ? lines.join("\n\n") : null;
 }
 
-async function callGeminiWithTool(systemPrompt, userText, tool, { thinkingBudget } = {}) {
+async function callGeminiWithTool(systemPrompt, userText, tool) {
   const response = await gemini.models.generateContent({
     model: GEMINI_MODEL,
     contents: [{ role: "user", parts: [{ text: userText }] }],
@@ -421,10 +421,6 @@ async function callGeminiWithTool(systemPrompt, userText, tool, { thinkingBudget
           allowedFunctionNames: [tool.name],
         },
       },
-      temperature: 0,  // deterministic tagging
-      // 2.5 Flash "thinks" before answering unless told not to; thinking
-      // tokens bill as output. Set per call where the task doesn't need it.
-      ...(thinkingBudget !== undefined ? { thinkingConfig: { thinkingBudget } } : {}),
     },
   });
   trace.llmCall(response.usageMetadata);
@@ -465,7 +461,7 @@ async function extractAttributes(state) {
     buildWebBlock(cafe),
   ];
   // On a retry, tell the model exactly why the last attempt was rejected so it
-  // can self-correct — otherwise a temperature-0 re-run just reproduces the
+  // can self-correct — otherwise a re-run tends to reproduce the
   // same invalid output.
   if (retryCount > 0 && lastError && !state.apiError) {
     parts.push(
@@ -565,8 +561,9 @@ async function extractEvidenceQuotes(state) {
 
   try {
     // Picking verbatim quotes is lookup, not judgement, and every quote is
-    // checked against the sources below, so this call runs without thinking.
-    const { input } = await callGeminiWithTool(SYSTEM_PROMPT_QUOTES, userText, QUOTES_TOOL, { thinkingBudget: 0 });
+    // checked against the sources below, so the model's default
+    // "minimal" thinking is enough.
+    const { input } = await callGeminiWithTool(SYSTEM_PROMPT_QUOTES, userText, QUOTES_TOOL);
     const { kept: grounded, dropped } = attributedQuotes(input, sources);
     if (dropped.length) {
       console.log(`     ✂️  dropped ${dropped.length} quote(s) not found in the sources or not about this cafe: ` +
