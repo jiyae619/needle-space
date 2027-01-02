@@ -38,7 +38,9 @@ export default function LocationFilterChip({ value, onChange }: Props) {
     const r = triggerRef.current.getBoundingClientRect();
     const left = Math.min(r.left, window.innerWidth - 240);
     const origin = r.left > window.innerWidth * 0.66 ? "top right" : "top left";
-    setPos({ left: Math.max(8, left), top: r.bottom + 6, origin });
+    // Below the chip, but on a short screen move up to leave room for 200px of list.
+    const top = Math.max(8, Math.min(r.bottom + 6, window.innerHeight - 216));
+    setPos({ left: Math.max(8, left), top, origin });
   }, [open]);
 
   useEffect(() => {
@@ -49,16 +51,20 @@ export default function LocationFilterChip({ value, onChange }: Props) {
       requestClose();
     }
     function onKey(e: KeyboardEvent) { if (e.key === "Escape") requestClose(); }
-    function onScrollOrResize() { requestClose(); }
+    // The list itself scrolls, so only close for scrolling outside it.
+    function onScroll(e: Event) {
+      if (!popoverRef.current?.contains(e.target as Node)) requestClose();
+    }
+    function onResize() { requestClose(); }
     document.addEventListener("mousedown", onPointer);
     document.addEventListener("keydown", onKey);
-    window.addEventListener("scroll", onScrollOrResize, true);
-    window.addEventListener("resize", onScrollOrResize);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
     return () => {
       document.removeEventListener("mousedown", onPointer);
       document.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onScrollOrResize, true);
-      window.removeEventListener("resize", onScrollOrResize);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onResize);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -100,10 +106,11 @@ export default function LocationFilterChip({ value, onChange }: Props) {
           role="listbox"
           aria-label="Location"
           aria-multiselectable
-          className={`gs-popover fixed z-50 min-w-[240px] p-2 max-h-[60vh] overflow-y-auto${closing ? " is-closing" : ""}`}
+          className={`gs-popover fixed z-50 min-w-[240px] p-2 overflow-y-auto overscroll-contain ${closing ? "is-closing" : ""}`}
           style={{
             left: pos.left,
             top: pos.top,
+            maxHeight: `min(60vh, calc(100dvh - ${pos.top + 16}px))`,
             ["--gs-popover-origin" as string]: pos.origin,
           }}
         >
