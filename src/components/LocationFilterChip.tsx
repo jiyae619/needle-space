@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { CaretDown, X } from "@phosphor-icons/react";
 import { NEIGHBORHOODS } from "@/lib/types";
 import { areaName } from "@/lib/filter-url";
+import { menuPlace, onMenuKey } from "./FilterChip";
 
 interface Props {
   value: string[];
@@ -20,12 +21,14 @@ export default function LocationFilterChip({ value, onChange }: Props) {
   const [open, setOpen] = useState(false);
   // Two-phase close so the popover plays its exit animation before unmounting.
   const [closing, setClosing] = useState(false);
-  const [pos, setPos] = useState<{ left: number; top: number; origin: string } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; maxHeight: number; origin: string } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
 
   function requestClose() {
     if (!open) return;
+    // The focused option is about to go away: hand focus back to the chip.
+    if (popoverRef.current?.contains(document.activeElement)) triggerRef.current?.focus({ preventScroll: true });
     setClosing(true);
     window.setTimeout(() => {
       setOpen(false);
@@ -37,10 +40,11 @@ export default function LocationFilterChip({ value, onChange }: Props) {
     if (!open || !triggerRef.current) return;
     const r = triggerRef.current.getBoundingClientRect();
     const left = Math.min(r.left, window.innerWidth - 240);
-    const origin = r.left > window.innerWidth * 0.66 ? "top right" : "top left";
-    // Below the chip, but on a short screen move up to leave room for 200px of list.
-    const top = Math.max(8, Math.min(r.bottom + 6, window.innerHeight - 216));
-    setPos({ left: Math.max(8, left), top, origin });
+    // At most 60% of the screen. Not 60vh: on phones that ignores the browser's
+    // toolbar, so the list would be taller than the height it was placed with.
+    const cap = window.innerHeight * 0.6;
+    const place = menuPlace(r, cap);
+    setPos({ ...place, left: Math.max(8, left), maxHeight: Math.min(cap, place.maxHeight) });
   }, [open]);
 
   useEffect(() => {
@@ -75,13 +79,16 @@ export default function LocationFilterChip({ value, onChange }: Props) {
     value.length === 1 ? value[0] :
     value.length === 2 ? `${value[0]}, ${value[1]}` :
     areaName(value) ?? `${value.length} selected`;
+  const focusIndex = Math.max(0, NEIGHBORHOODS.findIndex(n => value.includes(n)));
 
   function toggle(n: string) {
     if (value.includes(n)) onChange(value.filter(v => v !== n));
     else onChange([...value, n]);
   }
 
-  function clear() {
+  function clear(e: React.MouseEvent<HTMLButtonElement>) {
+    // This button disappears once nothing is picked: move focus to the option above it.
+    (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus();
     onChange([]);
   }
 
@@ -106,15 +113,16 @@ export default function LocationFilterChip({ value, onChange }: Props) {
           role="listbox"
           aria-label="Location"
           aria-multiselectable
+          onKeyDown={e => onMenuKey(e, requestClose)}
           className={`gs-popover fixed z-50 min-w-[240px] p-2 overflow-y-auto overscroll-contain ${closing ? "is-closing" : ""}`}
           style={{
             left: pos.left,
             top: pos.top,
-            maxHeight: `min(60vh, calc(100dvh - ${pos.top + 16}px))`,
+            maxHeight: pos.maxHeight,
             ["--gs-popover-origin" as string]: pos.origin,
           }}
         >
-          {NEIGHBORHOODS.map(n => {
+          {NEIGHBORHOODS.map((n, i) => {
             const selected = value.includes(n);
             return (
               <button
@@ -122,6 +130,7 @@ export default function LocationFilterChip({ value, onChange }: Props) {
                 type="button"
                 role="option"
                 aria-selected={selected}
+                autoFocus={i === focusIndex}
                 onClick={() => toggle(n)}
                 className="gs-option"
               >

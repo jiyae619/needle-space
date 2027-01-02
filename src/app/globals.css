@@ -89,7 +89,11 @@ h1, h2, h3, .font-display {
 .ns-chip[aria-current="page"] { background: var(--gs-espresso); border-color: var(--gs-espresso); color: var(--gs-cream); }
 @media (hover: hover) { .ns-chip:hover { border-color: var(--gs-espresso); } }
 .ns-chip:focus-visible { outline: 2px solid var(--gs-accent); outline-offset: 2px; }
-@media (max-width: 639px) { .ns-chip-wide { display: none; } .ns-chip { padding: 0 9px; } .ns-brand span { font-size: 1.3rem; } }
+@media (max-width: 639px) { .ns-chip-wide { display: none; } .ns-chip { padding: 0 9px; }
+  /* No room beside the buttons: the name goes on two lines instead of running under them. */
+  .ns-brand { gap: 6px; } .ns-brand span { font-size: 1.3rem; white-space: normal; } }
+/* Too narrow even for that: the name alone, without the icon. */
+@media (max-width: 359px) { .ns-brand img { display: none; } }
 
 /* ── Cards ──────────────────────────────────────────────────── */
 .gs-card {
