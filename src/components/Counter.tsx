@@ -7,6 +7,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import CounterCup, { type CounterCupHandle } from "./CounterCup";
+import { menuPlace } from "./FilterChip";
 import Ticket, { shortName } from "./Ticket";
 import {
   ORDER_SLOTS, ORDER_KEYS, DEFAULT_ORDER, orderToFilters, orderHref,
@@ -34,7 +35,7 @@ export default function Counter({ rows, photoBase, nowIso, neighborhoods, fonts 
   const [order, setOrder] = useState<Order>(DEFAULT_ORDER);
   const [now, setNow] = useState(() => new Date(nowIso));
   const [openSlot, setOpenSlot] = useState<OrderSlot | null>(null);
-  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number; maxHeight?: number } | null>(null);
   const [hint, setHint] = useState<Partial<Record<OrderSlot, string>>>({});
   const [barVisible, setBarVisible] = useState(false);
   const [railPos, setRailPos] = useState(1);
@@ -106,12 +107,23 @@ export default function Counter({ rows, photoBase, nowIso, neighborhoods, fonts 
     hintDone.current = true;
     if (openSlot === k) { closeMenu(); return; }
     const btn = slotRefs.current[k];
-    if (btn && window.innerWidth >= 700) {
+    // A sheet on a phone held sideways would cover the word, so those get the dropdown too.
+    if (btn && (window.innerWidth >= 700 || window.innerHeight < 500)) {
       const r = btn.getBoundingClientRect();
-      setMenuPos({ top: r.bottom + window.scrollY + 10, left: Math.max(16, Math.min(r.left + window.scrollX, document.documentElement.clientWidth - 300)) });
+      setMenuPos({ top: 0, left: Math.max(16, Math.min(r.left + window.scrollX, document.documentElement.clientWidth - 300)) });
     } else setMenuPos(null);
     setOpenSlot(k);
   }
+  // Once the menu is drawn its height is known: put it below its word, or above
+  // when there is more room there. menuPlace works in window positions, this menu
+  // in page ones. The box is the word plus 4px each way, which makes the gap 10px.
+  useLayoutEffect(() => {
+    const word = openSlot && slotRefs.current[openSlot]?.getBoundingClientRect();
+    if (!word || !menuRef.current) return;
+    const box = new DOMRect(word.x, word.y - 4, word.width, word.height + 8);
+    const { top, maxHeight } = menuPlace(box, menuRef.current.scrollHeight + 2);
+    setMenuPos(p => p && { ...p, top: top + window.scrollY, maxHeight });
+  }, [openSlot]);
   function choose(k: OrderSlot, i: number) {
     closeMenu();
     if (order[k] === i) return;
@@ -120,7 +132,11 @@ export default function Counter({ rows, photoBase, nowIso, neighborhoods, fonts 
   }
   useEffect(() => {
     if (!openSlot) return;
-    menuRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true });
+    const menu = menuRef.current;
+    const chosen = menu?.querySelector<HTMLElement>('[aria-selected="true"]');
+    chosen?.focus({ preventScroll: true });
+    // In a menu too short for its list, scroll the list (not the page) to the chosen option.
+    if (menu && chosen) menu.scrollTop = chosen.offsetTop + chosen.offsetHeight + 10 - menu.clientHeight;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeMenu(); };
     const onDown = (e: PointerEvent) => {
       const t = e.target as Element;
@@ -135,7 +151,7 @@ export default function Counter({ rows, photoBase, nowIso, neighborhoods, fonts 
       document.removeEventListener("pointerdown", onDown);
       window.removeEventListener("resize", onResize);
     };
-  }, [openSlot, closeMenu]);
+  }, [openSlot, menuPos, closeMenu]);
   function onMenuKey(e: React.KeyboardEvent<HTMLUListElement>) {
     const items = [...e.currentTarget.children] as HTMLElement[];
     const idx = items.indexOf(document.activeElement as HTMLElement);
@@ -364,7 +380,7 @@ export default function Counter({ rows, photoBase, nowIso, neighborhoods, fonts 
           <div
             ref={menuRef}
             className={`ct-menu${menuPos ? "" : " is-sheet"}`}
-            style={menuPos ? { top: menuPos.top, left: menuPos.left } : undefined}
+            style={menuPos ?? undefined}
           >
             {!menuPos && <div className="ct-grip" aria-hidden="true" />}
             <p className="ct-menu-title" id="ct-menu-title">{TITLES[openSlot]}</p>
