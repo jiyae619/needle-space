@@ -17,8 +17,11 @@
  *   for the LLM tagger to read as prose evidence.
  *
  *   Yelp, only used to set the yelp_free_wifi boolean — true if Tavily
- *   returns at least one Yelp "free wifi" listing page that mentions this
- *   cafe by name. Yelp snippets are NOT stored as prose evidence.
+ *   returns at least one Yelp "free wifi" listing page with an entry for this
+ *   cafe: its whole brand name, and for a chain the branch's neighborhood
+ *   (yelpListsCafe in _shared.mjs). Yelp snippets are NOT stored.
+ *   Once true it stays true: a later search that misses the listing proves
+ *   nothing.
  *
  * v3 (2026-10-05): evidence must be about THIS cafe.
  *   - A Reddit snippet is kept only if it names the cafe (and, for a chain,
@@ -47,7 +50,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { env } from "./_env.mjs";
-import { researchFingerprint, resultsAboutCafe, chainBrands, websiteSentences, websiteToStore } from "./_shared.mjs";
+import { researchFingerprint, resultsAboutCafe, chainBrands, websiteSentences, websiteToStore, yelpListsCafe, yelpFlag } from "./_shared.mjs";
 
 const TAVILY_KEY = env.TAVILY_API_KEY;
 const supabase   = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
@@ -114,28 +117,12 @@ function subredditOf(url) {
   return m ? m[1].toLowerCase() : null;
 }
 
-// Cafe names in our DB don't always match Yelp's business name exactly
-// ("Storyville Coffee Pike Place" vs Yelp's "Storyville Coffee Company"),
-// so substring-match the full name is too strict. We strip common generic
-// tokens and check if at least one distinctive token survives in the snippet.
-const STOPWORDS = new Set([
-  "cafe", "café", "coffee", "co", "company", "shop", "shops", "roasters",
-  "roasting", "house", "the", "and", "&", "on", "at", "in", "of",
-]);
-function distinctiveTokens(name) {
-  return name.toLowerCase()
-    .replace(/[^a-z\s]/g, " ")
-    .split(/\s+/)
-    .filter(w => w.length >= 3 && !STOPWORDS.has(w));
-}
-
 // Partition a Tavily response into:
 //   - reddit: prose snippets from one of our target subreddits
 //   - yelpFreeWifi: true if any Yelp "free wifi" listing mentions the cafe
 function partitionResults(result, cafe, chains) {
   const reddit = [];
-  let yelpFreeWifi = false;
-  const cafeTokens = distinctiveTokens(cafe.name);
+  const yelpPages = [];
   for (const r of result.results ?? []) {
     if (!r?.url) continue;
     const sub = subredditOf(r.url);
@@ -149,23 +136,10 @@ function partitionResults(result, cafe, chains) {
       });
       continue;
     }
-    if (YELP_FREE_WIFI_URL_RE.test(r.url)) {
-      // Yelp Free Wifi listing snippets follow the pattern
-      // "1. {Cafe Name}. {rating} ({N} reviews). {distance} mi.". A cafe
-      // is genuinely in the listing only when its distinctive token sits
-      // within ~80 chars of a "(N reviews)" marker. Without this, snippets
-      // that merely mention a cafe in passing (nearby/related blurbs) would
-      // falsely flag it as Free Wifi listed.
-      const snipLower = (r.content || "").toLowerCase();
-      if (cafeTokens.some(t => {
-        const tEsc = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        return new RegExp(`${tEsc}[^(]{0,80}\\(\\s*\\d[\\d.,k\\s]*reviews?\\s*\\)`, "i").test(snipLower);
-      })) {
-        yelpFreeWifi = true;
-      }
-    }
+    if (YELP_FREE_WIFI_URL_RE.test(r.url)) yelpPages.push(r.content);
     // Everything else (off-topic subs, Yelp business pages, etc.) gets dropped.
   }
+  const yelpFreeWifi = yelpListsCafe(yelpPages, cafe, chains);
   return { reddit: resultsAboutCafe(reddit, cafe, chains), yelpFreeWifi };
 }
 
@@ -297,7 +271,7 @@ async function main() {
   const CHANGE_AWARE = !error;
   if (!CHANGE_AWARE) {
     console.warn("   ⚠️  web_research_checked_at/web_research_hash missing — apply 20260929010000_research_fingerprint.sql. Every re-check will trigger a re-tag.\n");
-    ({ data: cafes, error } = await load("id, name, neighborhood, web_research_at"));
+    ({ data: cafes, error } = await load("id, name, neighborhood, web_research_at, yelp_free_wifi"));
   }
   if (error) { console.error("❌", error.message); process.exit(1); }
   if (!cafes?.length) { console.log("No cafes match."); return; }
@@ -362,7 +336,8 @@ async function main() {
     // re-read this cafe. A re-check that found the same thing just records
     // that it looked.
     const stamp = new Date().toISOString();
-    const hash = researchFingerprint(reddit, yelpFreeWifi, site);
+    const flagged = yelpFlag(cafe.yelp_free_wifi, yelpFreeWifi);
+    const hash = researchFingerprint(reddit, flagged, site);
     // A cafe researched before fingerprints existed has no stored hash; derive
     // one from the evidence it holds, or the first re-check after the upgrade
     // counts every cafe as changed (2026-10-01: all 464, and 336 needless re-tags).
@@ -371,7 +346,7 @@ async function main() {
       : null);
     const changed = !CHANGE_AWARE || hash !== previous;
     const update = changed
-      ? { web_research_snippets: payload, web_research_at: stamp, yelp_free_wifi: yelpFreeWifi }
+      ? { web_research_snippets: payload, web_research_at: stamp, yelp_free_wifi: flagged }
       : {};
     if (CHANGE_AWARE) Object.assign(update, { web_research_checked_at: stamp, web_research_hash: hash });
 

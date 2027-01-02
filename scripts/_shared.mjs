@@ -454,6 +454,57 @@ export function resultsAboutCafe(results, cafe, chains = new Set()) {
     .filter(r => r.snippet);
 }
 
+// ---------------------------------------------------------------------------
+// Yelp "Free Wifi" search listings: which cafes do they actually list?
+// An entry is a business name, then "4.6 (87 reviews)", then its area:
+// "Santo Coffee4.7 (232 reviews)Mio Apartments, Roosevelt$$Open…". The old
+// rule flagged a cafe when any one word of its name sat anywhere near a review
+// count, so "pike", "capitol" or "coffee" matched other businesses.
+// ---------------------------------------------------------------------------
+
+/** [{ name, area }] for each entry on a listing page; entries shown without a name are skipped. */
+export function yelpListings(content) {
+  const src = String(content ?? "");
+  const out = [];
+  for (const m of src.matchAll(/(?:[1-5]\.\d)?[ \t]*\([ \t]*\d[\d.,]*k?[ \t]*reviews?[ \t]*\)/gi)) {
+    const lines = src.slice(0, m.index).split("\n");
+    let line = lines.pop();
+    // Some pages put the name on its own line above the rating.
+    if (!line.trim()) line = lines.reverse().find(l => l.trim()) ?? "";
+    const name = line.replace(/^\s*(?:[-*]\s+)?(?:#+\s*)?(?:\d+\.(?:\s+|$))?/, "").replace(/\.\s*$/, "").trim();
+    if (!name) continue;
+    const area = src.slice(m.index + m[0].length).trimStart().split(/\$|\n|Open |Closed|Temporarily/)[0];
+    out.push({ name, area: area.trim() });
+  }
+  return out;
+}
+
+// What identifies a business name: its brand words, without a branch suffix
+// ("Fonté Coffee - Bellevue Place"), or the whole name when all of it is generic.
+function yelpKey(name) {
+  const main = String(name ?? "").replace(/’/g, "'").split(/\s+[-–|/@]\s+|\s+\(/)[0];
+  return brandPhrase(main) || plain(main).split(/[^a-z0-9]+/).filter(Boolean).join(" ");
+}
+
+/**
+ * Does one of these listing pages list this cafe? The listed business's name
+ * must be this cafe's whole brand, and for a chain the entry's area must be
+ * the branch's neighborhood.
+ */
+export function yelpListsCafe(pages, cafe, chains = new Set()) {
+  let key = yelpKey(cafe?.name);
+  if (!key) return false;
+  // "Caffe Umbria Olive Way" is a branch of the chain "umbria".
+  const brand = [...chains].find(b => key === b || key.startsWith(`${b} `));
+  if (brand) key = brand;
+  const hood = plain(cafe.neighborhood).replace(/ seattle$/, "");
+  return (pages ?? []).some(page => yelpListings(page).some(e => {
+    const listed = yelpKey(e.name);
+    if (listed !== key && !(brand && listed.startsWith(`${brand} `))) return false;
+    return !brand || (!!hood && plain(e.area).includes(hood));
+  }));
+}
+
 // What a quote must say, per attribute, to count as an explicit mention.
 export const CATEGORY_WORDS = {
   wifi_quality:         /\b(wi-?fi|wifi|internet|wireless|bandwidth|connection)\b/i,
@@ -486,6 +537,28 @@ export function keepBackedTag({ value, quotes, prior, priorQuotes }) {
   if (value !== "unknown" && quotes.length) return { value, quotes, keptPrior: false };
   if (prior && prior !== "unknown" && priorQuotes.length) return { value: prior, quotes: priorQuotes, keptPrior: true };
   return { value: "unknown", quotes: [], keptPrior: false };
+}
+
+/**
+ * The yelp_free_wifi flag to store after a search. One 10-result search that
+ * doesn't turn up the listing says nothing about the cafe: in the pipeline
+ * logs a "listed" answer was more often followed by "not listed" than by
+ * "listed" again (Dec 2026: 62 cafes kept a Yelp Wi-Fi tag with the flag off).
+ * So a miss never turns the flag off.
+ */
+export function yelpFlag(stored, found) {
+  return stored === true || found === true;
+}
+
+/**
+ * A Wi-Fi tag resting on Yelp's free-WiFi category has no quote, so
+ * keepBackedTag can't protect it. It stays when a re-tag answers "unknown"
+ * (nothing new about Wi-Fi) and the cafe is still flagged. Returns the value
+ * and confidence to store, or null when the rule doesn't apply.
+ */
+export function keptYelpTag({ value, entry, yelpFreeWifi }) {
+  if (value !== "unknown" || entry?.source !== "yelp" || yelpFreeWifi !== true) return null;
+  return { value: "moderate", confidence: entry.confidence ?? 0.55 };
 }
 
 /**
@@ -564,6 +637,45 @@ const WORK_SIGNAL = /\b(wi-?fi|internet|outlets?|plugs?|power|charg\w*|laptops?|
 
 export function summaryHasWorkSignal(summary) {
   return WORK_SIGNAL.test(summary ?? "");
+}
+
+// Stored Google reviews are re-read oldest first. All of analyze-reviews.mjs
+// shares one monthly budget, one row per call in google_review_calls. A call
+// bills "Place Details Enterprise + Atmosphere" (1,000 free a month) and, for
+// the newest reviews, legacy "Atmosphere Data" (also 1,000 free). The 100
+// spare covers dry runs and manual scripts, which record nothing.
+export const REVIEW_CALLS_PER_MONTH = 900;
+export const REVIEW_REFRESH_PER_DAY = 20;   // 620 in a 31-day month
+
+/** When Google was last asked about this cafe's reviews (0 = never). */
+export const reviewsFetchedAt = (c) =>
+  Math.max(0, ...[c.reviews_checked_at, c.reviews_refreshed_at].filter(Boolean).map(d => new Date(d).getTime()));
+
+/** Cafes whose reviews are due a re-read today, oldest first, within both caps. */
+export function reviewRefreshTargets(cafes, now, { usedThisMonth, limit = REVIEW_REFRESH_PER_DAY }) {
+  const room = Math.max(0, Math.min(limit, REVIEW_REFRESH_PER_DAY, REVIEW_CALLS_PER_MONTH - usedThisMonth));
+  return cafes
+    .filter(c => now - reviewsFetchedAt(c) >= REFRESH_AFTER_MS)
+    .sort((a, b) => reviewsFetchedAt(a) - reviewsFetchedAt(b))
+    .slice(0, room);
+}
+
+/**
+ * Does this error mean Google no longer knows the Place ID? A bad API key also
+ * answers 400, so a 400 only counts when the message is about the Place ID.
+ */
+export const isDeadPlaceId = (status, body = "") =>
+  status === 404 || (status === 400 && /place ?id/i.test(body));
+
+/**
+ * Did a re-read bring anything the tagger could use: a review we didn't have,
+ * or a rewritten Google summary, that says something about working there?
+ */
+export function reviewsChanged({ storedTexts, freshTexts, oldSummary, newSummary }) {
+  const norm = (t) => (t ?? "").replace(/\s+/g, " ").trim();
+  const have = new Set(storedTexts.map(norm));
+  if (freshTexts.some(t => !have.has(norm(t)) && summaryHasWorkSignal(t))) return true;
+  return !!newSummary && norm(newSummary) !== norm(oldSummary) && summaryHasWorkSignal(newSummary);
 }
 
 /** How many of the five merged tags are still "unknown" (0–5). */
@@ -810,12 +922,14 @@ export function rowFromSnapshot(snap) {
  * Why a cafe needs tagging, or null when its tag is current:
  *   "untagged"      never tagged
  *   "new_research"  web research found evidence after the last tag
- *   "new_reviews"   reviews or Google's review summary were fetched after the
- *                   last tag, and the summary says something about working there
+ *   "new_reviews"   a re-read found changed reviews after the last tag, or
+ *                   reviews were first fetched after it and Google's summary
+ *                   says something about working there
  */
 export function taggingReason(c) {
   if (!c.llm_tagged_at) return "untagged";
   if (after(c.web_research_at, c.llm_tagged_at) && hasWebEvidence(c)) return "new_research";
+  if (after(c.reviews_changed_at, c.llm_tagged_at)) return "new_reviews";
   if (after(c.reviews_checked_at, c.llm_tagged_at) && summaryHasWorkSignal(c.google_review_summary)) return "new_reviews";
   return null;
 }

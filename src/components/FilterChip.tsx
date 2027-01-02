@@ -40,7 +40,7 @@ export default function FilterChip<K extends FilterKey>({
   useLayoutEffect(() => {
     if (!open || !triggerRef.current) return;
     const r = triggerRef.current.getBoundingClientRect();
-    const left = Math.min(r.left, window.innerWidth - 200); // keep on-screen
+    const left = Math.min(r.left, window.innerWidth - 236); // keep on-screen: 220px menu + 16px margin
     // Origin-aware: if the trigger sits in the right third of the viewport,
     // scale-in from the popover's top-right (closer to where the chip is).
     const origin = r.left > window.innerWidth * 0.66 ? "top right" : "top left";

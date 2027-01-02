@@ -117,17 +117,17 @@ jobs:
           GOOGLE_PLACES_SERVER_KEY: ${{ secrets.GOOGLE_PLACES_SERVER_KEY }}
         run: node scripts/analyze-reviews.mjs --new-only $DRY
 
-      # Google's summary of all of a cafe's reviews, for cafes that have none
-      # yet. The tagger reads it, and a new summary queues the cafe for
-      # re-tagging (up to 100 cafes a run). After the first run this only
-      # touches newly discovered cafes.
-      - name: Fetch Google review summaries
+      # Re-reads the 20 cafes whose Google reviews are oldest (each comes round
+      # about once a month) and picks up Google's review summary. Only a change
+      # about working there queues a cafe for re-tagging. The monthly cap on
+      # Google calls is inside the script.
+      - name: Refresh the oldest reviews
         if: ${{ !cancelled() }}
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           GOOGLE_PLACES_SERVER_KEY: ${{ secrets.GOOGLE_PLACES_SERVER_KEY }}
-        run: node scripts/analyze-reviews.mjs --summaries-only $DRY
+        run: node scripts/analyze-reviews.mjs --refresh $DRY
 
       - name: Run pipeline
         if: ${{ !cancelled() }}

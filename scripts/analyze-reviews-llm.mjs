@@ -45,7 +45,8 @@
  *     (explicitQuotes, e.g. a Wi-Fi quote must say "wifi"/"internet"). A tag
  *     the model can't back that way is stored as "unknown". The one exception
  *     is Wi-Fi from Yelp's free-WiFi category, kept as "moderate" with
- *     source "yelp". If the quote call fails, the cafe is not written (it
+ *     source "yelp", and such a tag stays when a re-tag answers unknown
+ *     while the cafe is still flagged. If the quote call fails, the cafe is not written (it
  *     would otherwise lose every tag).
  *
  * Evidence-quote extraction runs AFTER validation so quotes are produced once,
@@ -118,7 +119,7 @@ import { StateGraph, Annotation, START, END } from "@langchain/langgraph";
 import { z } from "zod";
 import { GoogleGenAI, FunctionCallingConfigMode } from "@google/genai";
 import { env } from "./_env.mjs";
-import { groundQuotes, createRunTrace, taggingReason, reviewSummaryBlock, resultsAboutCafe, chainBrands, explicitQuotes, attributedQuotes, brandPhrase, keepBackedTag, withLostTags, seenEvidence, touchedAttributes } from "./_shared.mjs";
+import { groundQuotes, createRunTrace, taggingReason, reviewSummaryBlock, resultsAboutCafe, chainBrands, explicitQuotes, attributedQuotes, brandPhrase, keepBackedTag, keptYelpTag, withLostTags, seenEvidence, touchedAttributes } from "./_shared.mjs";
 import { mkdirSync, writeFileSync } from "fs";
 import { resolve } from "path";
 
@@ -695,7 +696,11 @@ async function writeToSupabase(state) {
       ? { value: kept.value, confidence: tc[attr]?.confidence ?? tagged.confidence }
       : { value: kept.value, confidence: tagged.confidence };
     if (kept.keptPrior) keptPrior.push(`${attr}=${kept.value}`);
-    let yelpOnly = false;
+    const keptYelp = attr === "wifi_quality" && !kept.keptPrior
+      ? keptYelpTag({ value: tagged.value, entry: tc[attr], yelpFreeWifi: cafe.yelp_free_wifi })
+      : null;
+    if (keptYelp) payload = keptYelp;
+    let yelpOnly = !!keptYelp;
     if (!kept.keptPrior && tagged.value !== "unknown" && quotes.length === 0) {
       if (attr === "wifi_quality" && cafe.yelp_free_wifi === true && tagged.value !== "none") {
         payload = { value: "moderate", confidence: Math.min(tagged.confidence, 0.55) };
@@ -879,7 +884,7 @@ async function main() {
 
   let q = supabase
     .from("cafes")
-    .select("id, google_place_id, name, neighborhood, address, vibe_keywords, llm_tagged_at, web_research_at, visual_tagged_at, web_research_snippets, yelp_free_wifi, tagging_confidence, wifi_quality_llm, outlet_availability_llm, noise_level_llm, seating_availability_llm, laptop_policy_llm, google_review_summary, reviews_checked_at")
+    .select("id, google_place_id, name, neighborhood, address, vibe_keywords, llm_tagged_at, web_research_at, visual_tagged_at, web_research_snippets, yelp_free_wifi, tagging_confidence, wifi_quality_llm, outlet_availability_llm, noise_level_llm, seating_availability_llm, laptop_policy_llm, google_review_summary, reviews_checked_at, reviews_changed_at")
     .eq("hidden", false)   // hidden = not a work spot; don't spend Gemini calls on it
     .order("name");
   if (FILTER_CAFE) q = q.ilike("name", `%${FILTER_CAFE}%`);

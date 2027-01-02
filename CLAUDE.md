@@ -12,7 +12,7 @@ Live at https://needle-space.netlify.app. About 470 cafes in the catalog.
 - When suggesting something, explain WHY briefly so Jiyae can make informed decisions
 
 ## Tech Stack
-- **Framework:** Next.js 16 (App Router). Middleware lives in `src/proxy.ts` (Next 16 naming).
+- **Framework:** Next.js 16 (App Router). Middleware lives in `src/proxy.ts` (Next 16 naming). Next 16 has breaking changes: before writing Next.js code, read the matching guide in `node_modules/next/dist/docs/`.
 - **Database:** Supabase (PostgreSQL + pgvector), Supabase Storage bucket `cafe-photos`
 - **Auth:** Optional Google sign-in for visitors (Supabase Auth), only to keep saved cafes across devices; everything else works signed out. `/admin` and `/api/admin/*` use HTTP Basic auth with `ADMIN_PASSWORD`, plus `ADMIN_USERNAME` when set (any username otherwise); 404 when the password is unset outside dev.
 - **Maps:** Google Maps JavaScript API (browser key)
@@ -67,8 +67,9 @@ Live at https://needle-space.netlify.app. About 470 cafes in the catalog.
 - Daily pipeline (`npm run pipeline`, `scripts/run-pipeline.mjs`): web research → LLM tagging → vision gap-fill → quality gate → finalize. The workflow first refreshes Places info, caches photos, and fetches reviews for new cafes.
   - New-cafe discovery (`fetch-cafes.mjs`) runs on the 1st of the month: the area grid, each full (20-result) search split into 4, plus Eastside spots; only cafe-like Google categories (`isCafeType`). About 190 searches of the 1,000 free. Its `--dry-run` bills to the cheaper Pro allowance.
   - The Places refresh re-checks at most 30 cafes a day, oldest first (`refreshTargets`), so it stays under 1,000 a month however big the catalog gets.
+  - `analyze-reviews.mjs --refresh` (a workflow step) re-reads the 20 cafes whose reviews are oldest, so each comes round about monthly. A changed review or summary that mentions working there sets `reviews_changed_at`, which queues re-tagging. All its modes share 900 Google calls a month (`REVIEW_CALLS_PER_MONTH`, counted in `google_review_calls`).
   - `analyze-reviews-llm.mjs` tags; it does not embed. It reads reviews in a fixed order plus `google_review_summary`, selects cafes with `taggingReason()` in `scripts/_shared.mjs` (never tagged, or evidence newer than the tag), handles at most 100 a run for the Gemini free tier, and stops after 3 consecutive API failures.
-  - `analyze-reviews.mjs --summaries-only` (a workflow step) fills in Google's review summary for cafes without one that still have an unknown tag, most unknowns first, 100 a run. A new summary queues the cafe for re-tagging only if it mentions something about working there.
+  - `analyze-reviews.mjs --summaries-only` (manual; the refresh now does this daily) fills in Google's review summary for cafes without one that still have an unknown tag, most unknowns first, 100 a run. A new summary queues the cafe for re-tagging only if it mentions something about working there.
   - To save Gemini calls, the quote step only asks about attributes whose value changed (or whose old quote no longer checks out), skips the call when nothing changed, and runs without "thinking".
   - `finalize-cafes.mjs` merges, scores and embeds once, 10 cafes per Voyage request (free tier: 3 requests and 10K tokens a minute), waits out 429s, and exits non-zero if any cafe fails.
   - `research-cafes.mjs` only re-tags a cafe when its evidence fingerprint changed.
@@ -98,6 +99,7 @@ Live at https://needle-space.netlify.app. About 470 cafes in the catalog.
 - Create Supabase clients lazily in API routes so `npm run build` works without secrets
 
 ## Key Commands
+- Vibe keywords (discover, analyze, extract, human review, apply): follow the steps in `AGENTS.md`, which Claude does not load by itself.
 - `npm run dev` — start local development server (falls back to sample data without Supabase env)
 - `npm run build` — build for production
 - `npm run preview` — build, then serve the finished site on :3000. Use this to check changes: it needs far less memory than `npm run dev` (this Mac has 8 GB). `npm run dev` caps Node at 1.5 GB so a runaway compile fails fast instead of filling swap.
