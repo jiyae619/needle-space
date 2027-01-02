@@ -47,6 +47,12 @@ export default function LocationFilterChip({ value, onChange }: Props) {
     setPos({ ...place, left: Math.max(8, left), maxHeight: Math.min(cap, place.maxHeight) });
   }, [open]);
 
+  // Once the menu is in place, so a chosen neighborhood further down scrolls into view.
+  useLayoutEffect(() => {
+    (popoverRef.current?.children[focusIndex] as HTMLElement | undefined)?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pos]);
+
   useEffect(() => {
     if (!open) return;
     function onPointer(e: MouseEvent) {
@@ -122,7 +128,7 @@ export default function LocationFilterChip({ value, onChange }: Props) {
             ["--gs-popover-origin" as string]: pos.origin,
           }}
         >
-          {NEIGHBORHOODS.map((n, i) => {
+          {NEIGHBORHOODS.map(n => {
             const selected = value.includes(n);
             return (
               <button
@@ -130,7 +136,6 @@ export default function LocationFilterChip({ value, onChange }: Props) {
                 type="button"
                 role="option"
                 aria-selected={selected}
-                autoFocus={i === focusIndex}
                 onClick={() => toggle(n)}
                 className="gs-option"
               >
