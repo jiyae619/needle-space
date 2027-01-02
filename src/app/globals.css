@@ -810,7 +810,7 @@ h1, h2, h3, .font-display {
 .ct-closer > p { margin: 14px 0 0; max-width: 40em; color: var(--ct-soft); font-size: 1.05rem; }
 .ct-closer .ct-colophon { margin-top: 40px; font: 500 .66rem/1.6 var(--ct-mono); font-stretch: 87.5%; letter-spacing: .06em; text-transform: uppercase; }
 
-.ct-menu { position: absolute; z-index: 60; min-width: 270px; max-width: calc(100vw - 32px); padding: 10px; background: var(--ct-paper);
+.ct-menu { position: absolute; z-index: 60; min-width: 270px; max-width: calc(100vw - 32px); overflow-y: auto; padding: 10px; background: var(--ct-paper);
   border: 1px solid rgba(139,112,88,.25); border-radius: 12px; box-shadow: 0 24px 48px -20px rgba(51,39,31,.38), 0 2px 6px rgba(51,39,31,.08);
   animation: ct-menu-in .22s var(--ct-ease); }
 .ct-menu.is-sheet { position: fixed; left: 0; right: 0; bottom: 0; min-width: 0; max-width: none; border-radius: 18px 18px 0 0; border-bottom: 0;
